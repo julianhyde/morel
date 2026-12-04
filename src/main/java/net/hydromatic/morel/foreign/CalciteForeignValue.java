@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.SortedMap;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import net.hydromatic.morel.type.RecordLikeType;
 import net.hydromatic.morel.type.RecordType;
@@ -54,17 +55,34 @@ public class CalciteForeignValue implements ForeignValue {
   private final SchemaPlus schema;
   private final NameConverter nameConverter;
   private final NullabilityPolicy nullabilityPolicy;
+  private final Predicate<List<String>> tableFilter;
 
-  /** Creates a CalciteForeignValue. */
+  /**
+   * Creates a CalciteForeignValue.
+   *
+   * @param tableFilter Decides, given the path of a table, whether the value
+   *     has a field for it
+   */
+  public CalciteForeignValue(
+      Calcite calcite,
+      SchemaPlus schema,
+      NameConverter nameConverter,
+      NullabilityPolicy nullabilityPolicy,
+      Predicate<List<String>> tableFilter) {
+    this.calcite = requireNonNull(calcite);
+    this.schema = requireNonNull(schema);
+    this.nameConverter = requireNonNull(nameConverter);
+    this.nullabilityPolicy = requireNonNull(nullabilityPolicy);
+    this.tableFilter = requireNonNull(tableFilter);
+  }
+
+  /** Creates a CalciteForeignValue that has a field for every table. */
   public CalciteForeignValue(
       Calcite calcite,
       SchemaPlus schema,
       NameConverter nameConverter,
       NullabilityPolicy nullabilityPolicy) {
-    this.calcite = requireNonNull(calcite);
-    this.schema = requireNonNull(schema);
-    this.nameConverter = requireNonNull(nameConverter);
-    this.nullabilityPolicy = requireNonNull(nullabilityPolicy);
+    this(calcite, schema, nameConverter, nullabilityPolicy, tablePath -> true);
   }
 
   /**
@@ -101,8 +119,11 @@ public class CalciteForeignValue implements ForeignValue {
         .getNames(LikePattern.any())
         .forEach(
             tableName -> {
-              Table table = requireNonNull(tables.get(tableName));
               final List<String> tablePath = append(schemaPath, tableName);
+              if (!tableFilter.test(tablePath)) {
+                return;
+              }
+              Table table = requireNonNull(tables.get(tableName));
               fields.put(
                   nameConverter.convert(schemaPath, tableName),
                   toType(tablePath, table, typeSystem));
@@ -164,10 +185,13 @@ public class CalciteForeignValue implements ForeignValue {
         .getNames(LikePattern.any())
         .forEach(
             tableName -> {
-              final RelBuilder b = calcite.relBuilder;
-              b.scan(plus(schemaPath, tableName));
               final List<String> tablePath =
                   append(Schemas.path(schema).names(), tableName);
+              if (!tableFilter.test(tablePath)) {
+                return;
+              }
+              final RelBuilder b = calcite.relBuilder;
+              b.scan(plus(schemaPath, tableName));
               // Sort the columns by their Morel names, as in a record.
               final List<RelDataTypeField> fieldList =
                   b.peek().getRowType().getFieldList();

@@ -47,7 +47,8 @@ public enum BuiltInDataSet implements DataSet {
   /**
    * Returns a value based on the Foodmart JDBC database.
    *
-   * <p>It is a record with fields for the following tables (and a few others):
+   * <p>It is a record with fields for the following tables (and a few others,
+   * but not the aggregate tables, whose names start with "agg_"):
    *
    * <ul>
    *   <li>{@code days} - Table with days of the week (7 rows)
@@ -108,6 +109,19 @@ public enum BuiltInDataSet implements DataSet {
       "warehouse.warehouse_owner_name",
       "warehouse.warehouse_phone",
       "warehouse.warehouse_fax") {
+    /**
+     * {@inheritDoc}
+     *
+     * <p>The aggregate tables, whose names start with "agg_", are not visible.
+     * Each is a {@code GROUP BY} of {@code sales_fact_1997}, so a query can
+     * compute it from tables that are visible; and the data set in other forms,
+     * such as the foodmart-data crate and Go module, does not have them.
+     */
+    @Override
+    boolean isVisible(String tableName) {
+      return !tableName.startsWith("agg_");
+    }
+
     SchemaPlus schema(SchemaPlus rootSchema) {
       final DataSource dataSource =
           createDataSource(
@@ -199,6 +213,11 @@ public enum BuiltInDataSet implements DataSet {
   /** Returns the Calcite schema of this data set. */
   abstract SchemaPlus schema(SchemaPlus rootSchema);
 
+  /** Returns whether the value of this data set has a field for a table. */
+  boolean isVisible(String tableName) {
+    return true;
+  }
+
   @Override
   public ForeignValue foreignValue(Calcite calcite) {
     SchemaPlus schema = schema(calcite.rootSchema);
@@ -207,7 +226,8 @@ public enum BuiltInDataSet implements DataSet {
         schema,
         nameConverter,
         (tablePath, field) ->
-            nullableColumns.contains(last(tablePath) + "." + field.getName()));
+            nullableColumns.contains(last(tablePath) + "." + field.getName()),
+        tablePath -> isVisible(last(tablePath)));
   }
 
   /** Creates a {@link NameConverter} for the "scott" database. */
