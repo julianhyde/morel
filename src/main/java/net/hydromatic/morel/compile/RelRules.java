@@ -456,7 +456,13 @@ public class RelRules {
         : core.tuple(typeSystem, null, components);
   }
 
-  /** Returns a name for the element of a query, after its id, if it has one. */
+  /**
+   * Returns a name for the element of a query, after its id, if it has one.
+   *
+   * <p>Otherwise the name is {@code $e}. Like the name of any id, it starts
+   * with {@code $}; a name without it would print as an ordinary variable in
+   * the expressions that read the id, and as {@code r} where the id is bound.
+   */
   private static String name(Core.Exp node) {
     if (node instanceof Core.RowRel) {
       return ((Core.RowRel) node).id.name;
@@ -464,7 +470,7 @@ public class RelRules {
     if (node instanceof Core.Join) {
       return name(((Core.Join) node).left);
     }
-    return "e";
+    return "$e";
   }
 
   /**

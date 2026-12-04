@@ -1505,7 +1505,7 @@ Sys.planEx "-1";
 > val it =
 >   {_|
 > val it =
->   join c r [semi] [#cust (#1 e) = #id c] : {id:int, n:int} list
+>   join c e [semi] [#cust (#1 e) = #id c] : {id:int, n:int} list
 >     custs : {id:int, n:int} list
 >     join r t : t$0
 >       orders : {cust:int, qty:int} list
