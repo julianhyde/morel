@@ -816,10 +816,16 @@ public abstract class Codes {
       this.body = requireNonNull(body);
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Describes only the body. Marshaling globals is how this implementation
+     * evaluates a statement, not part of what the statement means, so a plan
+     * does not show it.
+     */
     @Override
     public Describer describe(Describer describer) {
-      return describer.start(
-          "globalMarshal", d -> d.args("globals", names).arg("body", body));
+      return body.describe(describer);
     }
 
     @Override

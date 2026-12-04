@@ -469,8 +469,7 @@ public class ScriptTest {
     if (builtIn != null && "Sys".equals(builtIn.structure)) {
       return; // e.g. Sys.set; cannot be pushed down
     }
-    // A pushed-down plan contains a "calcite(...)" node (possibly nested inside
-    // a "globalMarshal(...)" wrapper).
+    // A pushed-down plan contains a "calcite(...)" node.
     final String plan = Codes.describe(code);
     if (!plan.contains("calcite(")) {
       throw new AssertionError(

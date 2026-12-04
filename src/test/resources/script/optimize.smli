@@ -1000,7 +1000,7 @@ from p in ps join q in qs on p.k = SOME q.w yield {p.v, q.w};
 > val it = [] : {v:string, w:int} list
 Sys.plan ();
 > val it =
->   "globalMarshal(globals [SOME], body from(sink join(pat p, exp constant([[[SOME, 1], a], [[NONE], b], [[SOME, 2], c]]), sink hashJoin(pat q, exp constant([[[SOME, 1], 10], [[NONE], 20], [[SOME, 3], 30]]), leftKey apply(fnValue nth:0, argCode stack(offset 1, name p)), rightKey apply(fnValue tyCon, argCode apply(fnValue nth:1, argCode stack(offset 1, name q))), condition apply2(fnValue =, apply(fnValue nth:0, argCode stack(offset 2, name p)), apply(fnValue tyCon, argCode apply(fnValue nth:1, argCode stack(offset 1, name q)))), sink collect(tuple(apply(fnValue nth:1, argCode stack(offset 2, name p)), apply(fnValue nth:1, argCode stack(offset 1, name q))))))))"
+>   "from(sink join(pat p, exp constant([[[SOME, 1], a], [[NONE], b], [[SOME, 2], c]]), sink hashJoin(pat q, exp constant([[[SOME, 1], 10], [[NONE], 20], [[SOME, 3], 30]]), leftKey apply(fnValue nth:0, argCode stack(offset 1, name p)), rightKey apply(fnValue tyCon, argCode apply(fnValue nth:1, argCode stack(offset 1, name q))), condition apply2(fnValue =, apply(fnValue nth:0, argCode stack(offset 2, name p)), apply(fnValue tyCon, argCode apply(fnValue nth:1, argCode stack(offset 1, name q)))), sink collect(tuple(apply(fnValue nth:1, argCode stack(offset 2, name p)), apply(fnValue nth:1, argCode stack(offset 1, name q)))))))"
 >   : string
 
 (* Keys may be records, strings and decimals. Equal decimals are
@@ -1578,7 +1578,7 @@ from x in [SOME 1, NONE, SOME 4] where x elem [SOME 1, SOME 3, SOME 5];
 > val it = [SOME 1] : int option list
 Sys.plan ();
 > val it =
->   "globalMarshal(globals [SOME], body from(sink join(pat x, exp constant([[SOME, 1], [NONE], [SOME, 4]]), sink where(condition elemSet(stack(offset 1, name x), set [[SOME, 1], [SOME, 3], [SOME, 5]]), sink collect(stack(offset 1, name x))))))"
+>   "from(sink join(pat x, exp constant([[SOME, 1], [NONE], [SOME, 4]]), sink where(condition elemSet(stack(offset 1, name x), set [[SOME, 1], [SOME, 3], [SOME, 5]]), sink collect(stack(offset 1, name x)))))"
 >   : string
 from x in [1, 2, 3] where x notelem [1, 3];
 > val it = [2] : int list
