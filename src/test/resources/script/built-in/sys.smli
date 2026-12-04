@@ -399,7 +399,8 @@ showAll;
 > val it = fn : unit -> (string * string) list
 map
   (fn (p,v) =>
-    (p, if p elem ["directory", "scriptDirectory", "banner", "productVersion"]
+    (p, if p elem ["directory", "scriptDirectory", "banner", "productName",
+        "productVersion"]
       then "?" else v))
   (Sys.showAll ());
 > 1                    2
@@ -418,7 +419,7 @@ map
 > output               TABULAR
 > printDepth           SOME 5
 > printLength          NONE
-> productName          morel-java
+> productName          ?
 > productVersion       ?
 > rangeMaxLength       16777215
 > rawStrings           SOME 2
@@ -441,16 +442,18 @@ Sys.plan ();
 >   "apply(fnValue List.length, argCode apply(fnValue Sys.showAll, argCode constant([])))"
 >   : string
 
-(*) Test new product properties (MOREL-319)
-Sys.show "productName";
-> val it = "morel-java" : string
+(* Test new product properties (MOREL-319). The product name depends on
+ * the implementation, such as "morel-java", so test only its prefix. *)
+String.isPrefix "morel-" (Sys.show "productName");
+> val it = true : bool
 
 (*) Mask version number since it changes with each release
 String.size (Sys.show "productVersion") > 0;
 > val it = true : bool
 
-(*) Mask banner since it includes version and Java version
-String.isPrefix "morel-java version " (Sys.show "banner");
+(* Mask banner since it includes version and Java version; test only that
+ * it starts with the product name. *)
+String.isPrefix (Sys.show "productName") (Sys.show "banner");
 > val it = true : bool
 
 (*) Verify new properties are in showAll
