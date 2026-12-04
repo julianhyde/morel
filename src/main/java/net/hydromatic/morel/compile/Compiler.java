@@ -707,6 +707,21 @@ public class Compiler {
                 compileArgTypes(cx, gather.args);
             return finishCompileApply2(cx, applicable2, argCodes);
           }
+          if (apply.fn.op == Op.FN_LITERAL
+              && apply.arg.op == Op.TUPLE
+              && arity(apply.fn) == 2) {
+            // A built-in whose argument is a pair, but that is not an
+            // Applicable2 because it needs the session, such as "Sys.set".
+            // Evaluate the components separately, as for an Applicable2, so
+            // that the plan is the same.
+            final Object o =
+                gather.fnLiteral.toBuiltIn(typeSystem, apply.pos());
+            if (o instanceof Applicable) {
+              final List<Code> argCodes = compileArgs(cx, gather.args);
+              return Codes.apply2Pair(
+                  (Applicable) o, argCodes.get(0), argCodes.get(1));
+            }
+          }
           break;
         case 3:
           applicable3 = gather.fnLiteral.toApplicable3(typeSystem, apply.pos());
