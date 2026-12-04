@@ -1205,7 +1205,7 @@ from d in scott.depts
 Sys.plan();
 > val it =
 >   {_|
-> globalMarshal(globals [scott], body calcite(plan LogicalProject(deptno=[$0], dname=[$1], loc=[$2])
+> calcite(plan LogicalProject(deptno=[$0], dname=[$1], loc=[$2])
 >   LogicalFilter(condition=[IS NULL($4)])
 >     LogicalJoin(condition=[=($0, $3)], joinType=[left])
 >       LogicalProject(deptno=[$0], dname=[$1], loc=[$2])
@@ -1217,7 +1217,7 @@ Sys.plan();
 >               LogicalProject(comm=[$6], deptno=[$7], empno=[$0], ename=[$1], hiredate=[$4], job=[$2], mgr=[$3], sal=[$5])
 >                 LogicalFilter(condition=[=($2, 'CLERK')])
 >                   JdbcTableScan(table=[[scott, EMP]])
-> ))|_} : string
+> )|_} : string
 
 (*) Functional programming <=> relational programming
 fun squareList [] = []

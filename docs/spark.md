@@ -423,11 +423,11 @@ Calcite:
 - from d in scott.depts where d.deptno = 20 yield d.dname;
 val it = ["RESEARCH"] : string bag
 - Sys.plan ();
-val it = {|globalMarshal(globals [scott], body calcite(plan LogicalProject(dname=[$1])
+val it = {|calcite(plan LogicalProject(dname=[$1])
   LogicalFilter(condition=[=($0, 20)])
     LogicalProject(deptno=[$0], dname=[$1], loc=[$2])
       JdbcTableScan(table=[[scott, DEPT]])
-))|} : string
+)|} : string
 ```
 
 With `sparkPushDown`, a query over a catalog table goes to Spark, and the
