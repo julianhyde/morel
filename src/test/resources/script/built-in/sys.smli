@@ -442,8 +442,8 @@ Sys.plan ();
 >   "apply(fnValue List.length, argCode apply(fnValue Sys.showAll, argCode constant([])))"
 >   : string
 
-(* Test new product properties (MOREL-319). The product name depends on
- * the implementation, such as "morel-java", so test only its prefix. *)
+(* Test the product properties. The product name depends on the
+ * implementation, such as "morel-java", so test only its prefix. *)
 String.isPrefix "morel-" (Sys.show "productName");
 > val it = true : bool
 
