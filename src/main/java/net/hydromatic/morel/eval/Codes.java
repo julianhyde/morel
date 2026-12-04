@@ -358,6 +358,19 @@ public abstract class Codes {
     return new ApplyCode2(fnValue, argCode0, argCode1);
   }
 
+  /**
+   * Generates the code for applying a function value whose argument is a pair
+   * to the two components of that pair.
+   *
+   * <p>Unlike {@link #apply2}, the function receives the pair as one value,
+   * along with the stack. Use it for a function that needs the session, which
+   * an {@link Applicable2} cannot reach; its plan is the same.
+   */
+  public static Code apply2Pair(
+      Applicable fnValue, Code argCode0, Code argCode1) {
+    return new ApplyCodePair(fnValue, argCode0, argCode1);
+  }
+
   /** Generates the code for applying a function value to a 2-tuple argument. */
   public static Code apply2Tuple(Applicable2 fnValue, Code argCode0) {
     return new ApplyCode2Tuple(fnValue, argCode0);
@@ -1356,6 +1369,43 @@ public abstract class Codes {
     @Override
     public Object eval(Stack stack) {
       return fnValue.apply(argCode0.eval(stack), argCode1.eval(stack));
+    }
+
+    @Override
+    public Describer describe(Describer describer) {
+      return describer.start(
+          "apply2",
+          d -> d.arg("fnValue", fnValue).arg("", argCode0).arg("", argCode1));
+    }
+  }
+
+  /**
+   * Applies an {@link Applicable} whose argument is a pair to two {@link Code}
+   * arguments.
+   *
+   * @see #apply2Pair
+   */
+  private static class ApplyCodePair implements Code {
+    private final Applicable fnValue;
+    private final Code argCode0;
+    private final Code argCode1;
+
+    ApplyCodePair(Applicable fnValue, Code argCode0, Code argCode1) {
+      this.fnValue = requireNonNull(fnValue);
+      this.argCode0 = requireNonNull(argCode0);
+      this.argCode1 = requireNonNull(argCode1);
+    }
+
+    @Override
+    public int maxSlots() {
+      return maxOf(argCode0, argCode1);
+    }
+
+    @Override
+    public Object eval(Stack stack) {
+      final Object arg0 = argCode0.eval(stack);
+      final Object arg1 = argCode1.eval(stack);
+      return fnValue.apply(stack, Arrays.asList(arg0, arg1));
     }
 
     @Override
