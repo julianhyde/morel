@@ -331,12 +331,16 @@ public class Main {
             j + 2 < n && (s.charAt(j + 2) == ' ' || s.charAt(j + 2) == '\n');
         if (atLineStart && followedBySpaceOrNewline) {
           b.append(s, i, j);
-          b.append("(*TYPE_ONLY*)");
-          i =
-              j
-                  + (s.charAt(j + 2) == ' '
-                      ? 3
-                      : 2); // Skip ":t " or ":t" (not newline)
+          // Replace ":t " with a marker on a line of its own, so that
+          // positions in the statement count from the start of what follows
+          // ":t ", as they do when ":t" is followed by a newline.
+          if (s.charAt(j + 2) == ' ') {
+            b.append("(*TYPE_ONLY_SP*)\n");
+            i = j + 3;
+          } else {
+            b.append("(*TYPE_ONLY*)");
+            i = j + 2; // keep the newline
+          }
         } else {
           b.append(s, i, j + 1);
           i = j + 1;
@@ -594,14 +598,15 @@ public class Main {
           if (statement == null && code.endsWith("\n")) {
             code = code.substring(0, code.length() - 1);
           }
-          // Check if code contains (*TYPE_ONLY*) marker (type-only mode)
+          // Check if code contains a (*TYPE_ONLY*) or (*TYPE_ONLY_SP*)
+          // marker (type-only mode)
           final boolean typeOnly =
-              main.idempotent && code.contains("(*TYPE_ONLY*)");
+              main.idempotent && code.contains("(*TYPE_ONLY");
           if (typeOnly) {
-            // Insert ":t " or ":t\n" where the marker was
+            // Insert ":t " or ":t" where the marker was
             code =
-                code.replace("(*TYPE_ONLY*)\n", ":t\n")
-                    .replace("(*TYPE_ONLY*)", ":t ");
+                code.replace("(*TYPE_ONLY_SP*)\n", ":t ")
+                    .replace("(*TYPE_ONLY*)", ":t");
           }
           if (main.echo) {
             echoLines.accept(code);

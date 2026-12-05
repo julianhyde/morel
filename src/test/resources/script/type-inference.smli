@@ -38,8 +38,8 @@ Sys.set ("lineWidth", 78);
 :t 1.0 / 0.0;
 > val it : real
 :t fn 1 => "a";
-> stdIn:1.14-1.25 Warning: match nonexhaustive
->   raised at: stdIn:1.14-1.25
+> stdIn:1.1-1.12 Warning: match nonexhaustive
+>   raised at: stdIn:1.1-1.12
 > val it : int -> string
 
 (*) Type tests
@@ -332,8 +332,8 @@ let fun minus (a, b) = a - b in (minus (1.5, 0.25), minus (3, 1)) end;
 :t {c=1, b=true};
 > val it : {b:bool, c:int}
 :t {a=1, b=true, a=3};
-> stdIn:1.28 Error: duplicate field 'a' in record
->   raised at: stdIn:1.28
+> stdIn:1.15 Error: duplicate field 'a' in record
+>   raised at: stdIn:1.15
 
 (*) Record 'replace'
 :t {{i=1,j="a"} replace i=2};
@@ -389,8 +389,8 @@ let val g = fn r => {r remove b} in g {a=1,b=2} end;
 
 (*) Incomplete record type
 :t fn (e, job) => e.job = job;
-> stdIn:1.29 Error: unresolved flex record (can't tell what fields there are besides #job)
->   raised at: stdIn:1.29
+> stdIn:1.16 Error: unresolved flex record (can't tell what fields there are besides #job)
+>   raised at: stdIn:1.16
 
 (* A bare record selector cannot determine the record type either, and
  * the error position is the selector itself. *)
@@ -449,8 +449,8 @@ let val g = fn r => {r remove b} in g {a=1,b=2} end;
 :t 1 :: 2 :: [];
 > val it : int list
 :t fn [] => 0;
-> stdIn:1.14-1.24 Warning: match nonexhaustive
->   raised at: stdIn:1.14-1.24
+> stdIn:1.1-1.11 Warning: match nonexhaustive
+>   raised at: stdIn:1.1-1.11
 > val it : 'a list -> int
 
 :t let
@@ -564,8 +564,8 @@ and y = ("hello", "world");
 
 (*) Cannot be typed, since the parameter f is in a monomorphic position
 :t fn f => (f true, f 0);
-> stdIn:1.14-1.35 Error: Cannot deduce type: conflict: int vs bool
->   raised at: stdIn:1.14-1.35
+> stdIn:1.1-1.22 Error: Cannot deduce type: conflict: int vs bool
+>   raised at: stdIn:1.1-1.22
 
 (*) Recursive function types
 :t
@@ -691,8 +691,8 @@ from d in [{a=1,b=true}], i in [2] yield {d} yield a;
 >   raised at: stdIn:1.52
 
 :t from d in [{a=1,b=true}], i in [2] yield d yield a;
-> stdIn:1.63 Error: unbound variable or constructor: a
->   raised at: stdIn:1.63
+> stdIn:1.50 Error: unbound variable or constructor: a
+>   raised at: stdIn:1.50
 
 :t from {c, a, ...} in [{a=1.0,b=true,c=3},{a=1.5,b=true,c=4}];
 > val it : {a:real, c:int} list
@@ -1179,6 +1179,19 @@ from s in bag ["ab","c"]
 (*) Simple into with sum
 :t from i in [1, 2, 3] into sum;
 > val it : int
+
+:t from i in [1, 2, 3]
+  where i;
+> stdIn:1.1-2.10 Error: Cannot deduce type: conflict: bool vs int
+>   raised at: stdIn:1.1-2.10
+
+:t elements;
+> stdIn:1.1-1.9 Error: 'elements' is only valid in a 'compute' clause
+>   raised at: stdIn:1.1-1.9
+
+:t from i in [1, 2, 3] group elements;
+> stdIn:1.27-1.35 Error: 'elements' is only valid in a 'compute' clause
+>   raised at: stdIn:1.27-1.35
 
 (*) invalid last step
 :t
