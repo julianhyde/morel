@@ -169,6 +169,11 @@ datatype my_option = MY_NONE | MY_SOME of 'a;
 >   raised at: stdIn:1.43-1.45
 datatype 'a my_option = MY_NONE | MY_SOME of 'a;
 > datatype 'a my_option = MY_NONE | MY_SOME of 'a
+(MY_SOME 1, MY_SOME "a");
+> val it = (MY_SOME 1,MY_SOME "a") : int my_option * string my_option
+(MY_SOME {a=1}, MY_SOME {a=true, b=1});
+> val it = (MY_SOME {a=1},MY_SOME {a=true,b=1})
+>   : {a:int} my_option * {a:bool, b:int} my_option
 (*) The body uses 'b, which is not in the head.
 datatype 'a pair = PAIR of 'a * 'b;
 > stdIn:1.33-1.35 Error: unbound type variable in type declaration: 'b
@@ -302,6 +307,11 @@ NODE (1, true, EMPTY);
 > val it = NODE (1,true,EMPTY) : (int,bool) tree
 NODE (1, true, NODE (2, false, EMPTY));
 > val it = NODE (1,true,NODE (2,false,EMPTY)) : (int,bool) tree
+
+(*) Pretty-printing SOME with a record argument.
+(SOME {}, SOME {a=1,b=true}, SOME {a=true});
+> val it = (SOME (),SOME {a=1,b=true},SOME {a=true})
+>   : unit option * {a:int, b:bool} option * {a:bool} option
 
 (*
 - fun f x none = x | x some y = y;
