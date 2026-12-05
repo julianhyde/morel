@@ -152,6 +152,15 @@ PP.render (80, PP.indent (4, PP.text "x"));
 PP.render (80, PP.`group` (PP.hcat [PP.text "a", PP.hardLine, PP.text "b"]));
 > val it = "a\nb" : string
 
+(* A group containing a hard line always breaks, so the rest of that group
+ * breaks too: the soft `line` before "c" is a line break, not a space. A
+ * hard line cannot be flattened, and a fit test that let one pass would
+ * lay the group out flat and give "a\nb c". *)
+PP.render (80,
+  PP.`group` (PP.hcat [PP.text "a", PP.hardLine, PP.text "b", PP.line,
+    PP.text "c"]));
+> val it = "a\nb\nc" : string
+
 (* A group accounts for the text that a following group puts on this line
  * before that group breaks. Laying out `d1` flat would give "ab cdefefgh",
  * 11 characters, over the width of 10; so `d1` breaks and `d2` stays flat,

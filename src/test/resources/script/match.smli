@@ -30,6 +30,11 @@ f 2;
 > uncaught exception Bind [nonexhaustive binding failure]
 >   raised at: stdIn:1.5-1.12
 
+(*) 'val' with a non-exhaustive pattern raises 'Bind'.
+val (1, x) = (2, 3);
+> uncaught exception Bind [nonexhaustive binding failure]
+>   raised at: stdIn:1.5-1.20
+
 (*) Warning: match nonexhaustive, twice
 fun f x =
   let
@@ -71,6 +76,18 @@ fun f (1, _) = 1
   | f (_, _) = 4;
 > stdIn:3.5-3.17 Error: match redundant
 >   raised at: stdIn:3.5-3.17
+
+(*) Exhaustive match on a user-defined datatype
+datatype color = Red | Green | Blue;
+> datatype color = Red | Green | Blue
+fun name Red = "red"
+  | name Green = "green"
+  | name Blue = "blue";
+> val name = fn : color -> string
+name Red;
+> val it = "red" : string
+name Blue;
+> val it = "blue" : string
 
 (* The Ackermann-Péter function
  * See "Recursion Equations as a Programming Language", D A Turner 1982 *)

@@ -19,6 +19,22 @@
  * Expressions that use recursion, function values, and closure.
  *)
 
+(*) 1. Plus. A simple non-recursive function
+let
+  val plus = fn (x, y) => x + y
+in
+  plus (3, 4)
+end;
+> val it = 7 : int
+
+(*) 1.1. Plus using 'fun'
+let
+  fun plus (x, y) = x + y
+in
+  plus (3, 4)
+end;
+> val it = 7 : int
+
 (*) Simple factorial function
 let
   fun fact n =
@@ -59,6 +75,55 @@ in
   fact 5
 end;
 > val it = 120 : int
+
+(*) 3. Map. A function that uses function values (not closures)
+let
+  fun map (f, []) = []
+    | map (f, (x::xs)) = (f x) :: map (f, xs)
+in
+  map ((fn x => x + 1), [1, 2, 3])
+end;
+> val it = [2,3,4] : int list
+
+(*) 3.1. Map, using 'case'
+let
+  fun map (f, list) =
+    case list
+      of [] => []
+       | x::xs => (f x) :: map (f, xs)
+in
+  map ((fn x => x + 1), [1, 2, 3])
+end;
+> val it = [2,3,4] : int list
+
+(*) 1.2. Plus, uncurried
+let
+  fun plus x y = x + y
+in
+  plus 3 4
+end;
+> val it = 7 : int
+
+(*) 1.3. Plus, explicitly uncurried
+let
+  val plus = fn x => fn y => x + y
+in
+  let
+    val plus3 = plus 3
+  in
+    plus3 4
+  end
+end;
+> val it = 7 : int
+
+(*) 3.2. Map, uncurried
+let
+  fun map f [] = []
+    | map f (x::xs) = f x :: map f xs
+in
+  map (fn x => x + 1) [1, 2, 3]
+end;
+> val it = [2,3,4] : int list
 
 (*) Closure; int variable 'n' is captured in the function definition
 val one = 1;
@@ -149,6 +214,39 @@ in
   perm3 5
 end;
 > val it = 60 : int
+
+(* A closure, called from a higher-order built-in, whose body refers to
+ * a let-bound value that is not a function. One case for each shape of
+ * value. *)
+
+(*) Tuple capture.
+let val t = (10, 20) in List.map (fn _ => #1 t + #2 t) [0] end;
+> val it = [30] : int list
+
+(*) Record capture.
+let val r = {a = 1, b = 2} in List.map (fn _ => #a r + #b r) [0] end;
+> val it = [3] : int list
+
+(*) List capture.
+let val xs = [1, 2, 3] in List.map (fn _ => xs @ xs) [0] end;
+> val it = [[1,2,3,1,2,3]] : int list list
+
+(* Three-binding chain where a deeper closure captures a let-binding
+ * whose own value is computed from yet another let-binding. *)
+let
+  val parent = [(1, 2), (2, 3)]
+  val ancestor =
+    Relational.iterate parent
+      (fn (a, n) =>
+        from (x, y) in n, (v, z) in parent where y = v yield (x, z))
+  val descendant =
+    Relational.iterate []
+      (fn (_, _) => from (d, p) in ancestor yield (p, d))
+in
+  (ancestor, descendant)
+end;
+> val it = ([(1,2),(2,3),(1,3)],[(2,1),(3,2),(3,1)])
+>   : (int * int) list * (int * int) list
 
 (* Lambdas -------------------------------------------------------- *)
 

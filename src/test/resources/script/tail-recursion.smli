@@ -19,6 +19,14 @@
  * Tests for tail-call optimization (TCO).
  * See https://github.com/hydromatic/morel/issues/151.
  *)
+
+(* Pattern 1: Simple self-recursion ------------------------------- *)
+fun fact 0 = 1 | fact n = n * fact (n - 1);
+> val fact = fn : int -> int
+
+fact 5;
+> val it = 120 : int
+
 Sys.set ("printLength", NONE);
 > val it = () : unit
 
@@ -38,6 +46,25 @@ end;
 let fun resum (m, n) = if m = 0 then n else resum (m - 1, n + 1)
 in resum (1000000, 0) end;
 > val it = 1000000 : int
+
+(* Pattern 2: Top-level mutual recursion (`fun ... and ...`) ------ *)
+fun even2 0 = true | even2 n = odd2 (n - 1)
+and odd2 0 = false | odd2 n = even2 (n - 1);
+> val even2 = fn : int -> bool
+> val odd2 = fn : int -> bool
+
+even2 4;
+> val it = true : bool
+
+odd2 3;
+> val it = true : bool
+
+(*) Large inputs require TCO to avoid stack overflow.
+even2 100000;
+> val it = true : bool
+
+odd2 100000;
+> val it = false : bool
 
 (* Coprime numbers ---------------------------------------------------
  * coprime: tests whether two numbers are coprime.
@@ -79,6 +106,29 @@ coprime (21, 10);
 (*) the 46th and 45th terms in the fibonacci sequence
 coprime (1836311903, 1134903170);
 > val it = true : bool
+
+(* Pattern 3: Closure captures outer vars ------------------------- *)
+fun f4 (i, fc) =
+  let
+    fun g4 j = f4 (i + 1, fc)
+  in
+    if i > 3 then 0 else g4 1
+  end;
+> val f4 = fn : int * 'a -> int
+
+f4 (1, fn () => 99);
+> val it = 0 : int
+
+(* Pattern 4: Continuation captures sibling recursive function -- *)
+fun f5 (i, fc) =
+  let fun g5 j =
+    if j > 3 then fc ()
+    else f5 (i + 1, fn () => g5 (j + 1))
+  in if i > 3 then 0 else g5 1 end;
+> val f5 = fn : int * (unit -> int) -> int
+
+f5 (1, fn () => 99);
+> val it = 0 : int
 
 (* N-queens ----------------------------------------------------------
  * N-queens: find one solution to the N-queens puzzle.
@@ -131,6 +181,32 @@ queens 12;
 > val it =
 >   SOME [(12,4),(11,9),(10,7),(9,2),(8,11),(7,6),(6,12),(5,10),(4,8),(3,5),(2,3),
 >    (1,1)] : (int * int) list option
+
+(*) A one-function solution to N queens.
+fun queens' n =
+  let
+    fun threat (x, y) (x', y') =
+      x = x' orelse y = y' orelse abs (x - x') = abs (y - y')
+    fun conflict pos =
+      List.`exists` (threat pos)
+    fun addQueen (i, n, qs, fc) =
+      let
+        fun try j =
+          if j > n then fc ()
+          else if conflict (i, j) qs then try (j + 1)
+          else if i = n then SOME ((i, j) :: qs)
+          else addQueen (i + 1, n, (i, j) :: qs, fn () => try (j + 1))
+      in
+        try 1
+      end
+  in
+    addQueen (1, n, [], fn () => NONE)
+  end;
+> val queens' = fn : int -> (int * int) list option
+
+(*) The single-function algorithm gives the same solution.
+queens' 8;
+> val it = SOME [(8,4),(7,2),(6,7),(5,3),(4,6),(3,8),(2,5),(1,1)] : (int * int) list option
 
 (* For higher values of N, the algorithm is correct but takes too
  * long to run. *)

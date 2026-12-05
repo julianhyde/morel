@@ -24,10 +24,40 @@ Sys.set ("printDepth", 6);
 Sys.set ("rawStrings", 1);
 > val it = () : unit
 
+let
+  val foo =
+    fn SOME s => s
+     | NONE => "none"
+in
+  foo NONE
+end;
+> val it = "none" : string
+
+let
+  val foo =
+    fn SOME s => s
+     | NONE => "none"
+in
+  foo (SOME "hello")
+end;
+> val it = "hello" : string
+
+(* Inliner must not leak outer-scope 'f' into the let body.
+ * If 'g 5' returns 500, we're getting the wrong definition of 'f'. *)
+fun f x = x * 10;
+> val f = fn : int -> int
+fun g x = let fun f x = x + 1 in f (f x) end;
+> val g = fn : int -> int
+g 5;
+> val it = 7 : int
+
 (* Literals ------------------------------------------------------- *)
 
 1;
 > val it = 1 : int
+(*) A line comment can have a comment close. *)
+6;
+> val it = 6 : int
 ~2;
 > val it = ~2 : int
 ~2147483647;
@@ -244,6 +274,39 @@ String.size "\^@";
 String.implode [#"\t", #"a", #"\128", #"b"];
 > val it = "\ta\128b" : string
 
+(*) Lists and precedence
+[1 + 2, 3 * 4];
+> val it = [3,12] : int list
+([3] @ [4]) :: [[5]];
+> val it = [[3,4],[5]] : int list list
+1 :: 2 :: [3] @ [4];
+> val it = [1,2,3,4] : int list
+([1],true) :: [([2,3],false), ([],true)];
+> val it = [([1],true),([2,3],false),([],true)] : (int list * bool) list
+
+(* `andalso` has higher precedence (2) than `orelse` (1). *)
+false andalso true orelse true;
+> val it = true : bool
+false andalso (true orelse true);
+> val it = false : bool
+(false andalso true) orelse true;
+> val it = true : bool
+
+(* unary minus `~` has higher precedence (8.5) than application (8),
+ * lower precedence than '.' (9). *)
+fun succ n = n + 1;
+> val succ = fn : int -> int
+~(succ 3);
+> val it = ~4 : int
+succ (~ 3);
+> val it = ~2 : int
+{a=3, b=true}.a;
+> val it = 3 : int
+#b {a=3, b=true};
+> val it = true : bool
+~{a=3, b=true}.a;
+> val it = ~3 : int
+
 (* Identifiers ---------------------------------------------------- *)
 
 val x = 1
@@ -260,6 +323,19 @@ and Abc_ = 7;
 > val ABC123 = 5 : int
 > val Abc_123 = 6 : int
 > val Abc_ = 7 : int
+
+
+(*) Identifiers whose prefix is a keyword
+val if_ = 1
+and then_ = 2
+and inz = 3
+and off = 4
+and o' = 5;
+> val if_ = 1 : int
+> val then_ = 2 : int
+> val inz = 3 : int
+> val off = 4 : int
+> val o' = 5 : int
 
 fun foo x
   x'
@@ -438,6 +514,22 @@ str #"(" ^ str #"*" ^ str #")";
 "\"(*\" and \"*)\"";
 > val it = "\"(*\" and \"*)\"" : string
 
+true andalso true;
+> val it = true : bool
+false andalso false;
+> val it = false : bool
+11 > 2;
+> val it = true : bool
+"11" > "2";
+> val it = false : bool
+
+let
+  fun foo n = case n of 1 => "one" | 2 => "two" | _ => "other"
+in
+  (foo 2, foo 4)
+end;
+> val it = ("two","other") : string * string
+
 (*) lint:skip 12
 (* The scripting framework gets confused by output lines ('>')
    after a line comment ('(*)') inside a
@@ -566,6 +658,15 @@ in
   f (g 0)
 end;
 > val it = 1 : int
+
+(*) A `val` binding may reference earlier `val`s in the same `let`.
+let
+  val ten = 6 + 4
+  val eleven = ten + 1
+in
+  eleven
+end;
+> val it = 11 : int
 
 (*) Closure
 let
@@ -806,6 +907,8 @@ val () = ();
 it;
 > val it = "composite" : string
 val _ = 3;
+it;
+> val it = "composite" : string
 
 val SOME i = SOME 1;
 > val i = 1 : int
@@ -1079,6 +1182,14 @@ f 6;
 f ~1;
 > uncaught exception Subscript [subscript out of bounds]
 >   raised at: stdIn:1.11-1.43
+
+(*) Name shadowing: local bindings shadow built-in function names.
+(fn bag => bag) 5;
+> val it = 5 : int
+let val bag = 5 in bag end;
+> val it = 5 : int
+let val bag = 5 in bag + 1 end;
+> val it = 6 : int
 
 (* Bag printing with various data types ------------------------------
  * Tests that the BagPrinter reordering handles various element

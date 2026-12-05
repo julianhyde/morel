@@ -207,6 +207,23 @@ from xs in [[1, 2], [3]] yield xs.length ();
 from xs in [bag [1, 2], bag [3]] yield xs.length ();
 > val it = [2,1] : int list
 
+(* List.only / Bag.only — overloaded between list and bag receivers,
+ * dispatch picks the right one from the receiver's type. *)
+[1].only ();
+> val it = 1 : int
+fun f (xs: int list) = xs.only ();
+> val f = fn : int list -> int
+f [99];
+> val it = 99 : int
+(* Chained: only() returns element type, so toString dispatches on int. *)
+[5].only().toString ();
+> val it = "5" : string
+
+val b = Bag.fromList [7];
+> val b = [7] : int bag
+b.only ();
+> val it = 7 : int
+
 (* The following would work if the limitation were lifted: a top-level
  * function definition followed by a postfix call in a separate statement. *)
 (*

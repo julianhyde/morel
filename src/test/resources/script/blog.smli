@@ -89,7 +89,6 @@ from e in emps, d in depts
 (* As in any ML expression, you can define functions within a from
  * expression, and those functions can operate on lists. Thus we can
  * implement equivalents of SQL's IN and EXISTS operators: *)
-(* TODO: Fix
 let
   fun in_ e [] = false
     | in_ e (h :: t) = e = h orelse (in_ e t)
@@ -100,7 +99,7 @@ in
                 yield d.deptno)
   yield e.name
 end;
-*)
+> val it = ["Shaggy","Scooby"] : string list
 (* TODO
 let
   fun exists [] = false

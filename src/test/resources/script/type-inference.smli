@@ -133,6 +133,11 @@ Sys.set ("lineWidth", 78);
 > val it : 'a * 'a -> bool
 :t fn (x, y) => x >= y;
 > val it : 'a * 'a -> bool
+(* Default-to-int does not override an explicit type constraint. *)
+:t fn (x, y: string) => x < y;
+> val it : string * string -> bool
+:t fn (x: real, y) => x >= y;
+> val it : real * real -> bool
 :t fn (x, y) => x = y;
 > val it : 'a * 'a -> bool
 :t fn (x, y) => x <> y;
@@ -166,6 +171,18 @@ fn (SOME x) => x + 1;
 > stdIn:1.1-1.21 Warning: match nonexhaustive
 >   raised at: stdIn:1.1-1.21
 > val it : int option -> int
+:t fn nil => 0;
+> stdIn:1.1-1.12 Warning: match nonexhaustive
+>   raised at: stdIn:1.1-1.12
+> val it : 'a list -> int
+:t fn (h :: t) => 0;
+> stdIn:1.1-1.17 Warning: match nonexhaustive
+>   raised at: stdIn:1.1-1.17
+> val it : 'a list -> int
+:t fn ("hello" :: t) => 0;
+> stdIn:1.1-1.23 Warning: match nonexhaustive
+>   raised at: stdIn:1.1-1.23
+> val it : string list -> int
 
 (* Basic type tests (migrated from MainTest.testType) *)
 :t 1;
@@ -259,6 +276,13 @@ end;
 > val it : int * int -> int * (int -> int * int) * int
 :t fn {a = x, b = y, c} => x + y;
 > val it : {a:int, b:int, c:'a} -> int
+
+:t val x = 1;
+> val x : int
+:t val r = {x = 1, y = true};
+> val r : {x:int, y:bool}
+:t val i = #x {x = 1, y = true};
+> val i : int
 
 (*) Polymorphic type variables
 :t fn _ => 42;
@@ -423,6 +447,110 @@ let val g = fn r => {r remove b} in g {a=1,b=2} end;
 >   raised at: stdIn:1.14-1.24
 > val it : 'a list -> int
 
+:t let
+  val x = 1
+in
+  [x]
+end;
+> val it : int list
+
+:t let
+  val ((x, y), z) = ((1, 2), 3)
+in
+  [x + y + z]
+end;
+> val it : int list
+
+:t if 1 < 2 then [3] else [4];
+> val it : int list
+
+:t case (1, true) of
+  (1, false) => 0
+| (n, true) => n + 1
+| _ => ~1;
+> val it : int
+
+:t let
+  val SOME x = (SOME "hello")
+in
+  x
+end;
+> stdIn:2.7-2.30 Warning: match nonexhaustive
+>   raised at: stdIn:2.7-2.30
+> val it : string
+
+:t let
+  val foo =
+    fn SOME s => s
+     | NONE => "none"
+in
+  foo NONE
+end;
+> val it : string
+
+:t val rec len =
+  fn nil => 0
+   | (h :: t) => 1 + (len t);
+> val len : 'a list -> int
+
+:t val rec len =
+  fn nil => 0;
+> stdIn:2.3-2.14 Warning: match nonexhaustive
+>   raised at: stdIn:2.3-2.14
+> val len : 'a list -> int
+
+:t fun len nil = 0
+  | len (h :: t) = 1 + (len t);
+> val len : 'a list -> int
+
+:t val x: string = "hello";
+> val x : string
+:t fun hello1 (s: string) = "hello!";
+> val hello1 : string -> string
+:t fun hello2 (n: int): string = "hello!";
+> val hello2 : int -> string
+:t fun hello3 (name: string, code: int): string = "hello!";
+> val hello3 : string * int -> string
+:t fun hello2 (name: string) (code : int): string = "hello!";
+> val hello2 : string -> int -> string
+:t fun plus_list x (y :: z) = x + y;
+> stdIn:1.5-1.33 Warning: match nonexhaustive
+>   raised at: stdIn:1.5-1.33
+> val plus_list : int -> int list -> int
+:t fun plus x y = x + y;
+> val plus : int -> int -> int
+:t let
+  fun map f [] = []
+    | map f (x::xs) = f x :: map f xs
+in
+  map (fn x => x + 1) [1, 2, 3]
+end;
+> val it : int list
+
+(*) Parameterized type with a tuple as its argument.
+:t fn opt => case opt of
+     NONE => NONE
+   | SOME (x, [y]) => SOME (y ^ "!", x + 1);
+> stdIn:1.11-3.44 Warning: match nonexhaustive
+>   raised at: stdIn:1.11-3.44
+> val it : (int * string list) option -> (string * int) option
+
+:t bag [1, 2];
+> val it : int bag
+:t Bag.concat [bag [1, 2], Bag.nil];
+> val it : int bag
+
+(* Record --------------------------------------------------------- *)
+:t {c=[1], b="x"};
+> val it : {b:string, c:int list}
+
+:t let
+  val i = 2
+in
+  {c = String.sub("abc", i), i}
+end;
+> val it : {c:char, i:int}
+
 (*) Cannot be typed, since the parameter f is in a monomorphic position
 :t fn f => (f true, f 0);
 > stdIn:1.14-1.35 Error: Cannot deduce type: conflict: int vs bool
@@ -521,6 +649,8 @@ yield i div 10;
 > val it : int list
 :t from (x, y) in [(1,2),(3,4),(3,0)] group {sum = x + y};
 > val it : {sum:int} list
+:t from i in [1,4,2,3,2] group {j = i mod 2, k = i div 2};
+> val it : {j:int, k:int} list
 :t from {c, a, ...} in [{a=1.0,b=true,c=3},{a=1.5,b=true,c=4}];
 > val it : {a:real, c:int} list
 :t
@@ -715,6 +845,10 @@ from d in [{a=1,b=true}] yield #x d;
 :t from d in [{a=1,b=true}], i in [2] yield {d replace b=false};
 > val it : {a:int, b:bool} list
 
+(*) Override constrains the type of a NONE field to string option
+:t {{a = "1", b = NONE} replace b = SOME "3"};
+> val it : {a:string, b:string option}
+
 :t from e in [{x=1,y=2},{x=3,y=4},{x=5,y=6}]
   yield {z=e.x}
   where z > 2
@@ -768,6 +902,272 @@ from s in bag ["ab","c"]
 > val it : bool
 :t forall d in [{a=1,b=true}] require d.a = 0;
 > val it : bool
+
+(* Query ---------------------------------------------------------- *)
+
+:t from r in [(1,"a"), (2,"b")];
+> val it : (int * string) list
+
+:t from r in [{i=1, b=true}, {i=2, b=false}, {i=3, b=true}],
+  j in [5, 6];
+> val it : {j:int, r:{b:bool, i:int}} list
+
+:t from i in [1, 2, 3]
+  where i > 1;
+> val it : int list
+
+:t from i in [1, 2, 3]
+  where i > 1
+  yield i + 4;
+> val it : int list
+
+:t from i in [1, 2, 3]
+  where i > 1
+  yield String.sub ("abc", i);
+> val it : char list
+
+:t from i in [1, 2, 3]
+  where i > 1
+  yield {c = String.sub ("abc", i), i};
+> val it : {c:char, i:int} list
+
+:t from i in [1, 2, 3],
+    s in [String.substring ("abc", i, 1)]
+  yield {i, s, c = String.sub (s, i)};
+> val it : {c:char, i:int, s:string} list
+
+:t from i in [1, 2, 3]
+  yield {i, j = i + 1, k = i + 2}
+  yield {m = k + 1, j};
+> val it : {j:int, m:int} list
+
+:t from i in [1, 2, 3]
+  yield i mod 2
+  distinct;
+> val it : int list
+
+:t from i in [1, 2, 3]
+  order i;
+> val it : int list
+
+:t from i in [1, 2, 3]
+  yield {i, c = String.sub ("abc", i)}
+  order (String.sub ("abc", i), DESC i)
+  yield c;
+> val it : char list
+
+:t from i in [1, 2, 3]
+  take 2;
+> val it : int list
+
+:t from i in [1, 2, 3]
+  skip 1;
+> val it : int list
+
+:t fn (x, y) =>
+  from i in ["peter", "paul", "mary"]
+    order DESC i
+    skip x
+    take y;
+> val it : int * int -> string list
+
+:t exists i in [1, 2, 3]
+  where i > 1;
+> val it : bool
+
+:t forall i in [1, 2, 3]
+  where i > 2
+  require i mod 2 = 0;
+> val it : bool
+
+(* Join ----------------------------------------------------------- *)
+
+(*) Cartesian product
+:t from i in [1, 2]
+  join j in [3, 4];
+> val it : {i:int, j:int} list
+
+(*) Join with 'on'
+:t from e in [{eid=1, dno=10}, {eid=2, dno=20}]
+  join d in [{dno=10, dname="Sales"}, {dno=20, dname="Marketing"}]
+    on e.dno = d.dno;
+> val it : {d:{dname:string, dno:int}, e:{dno:int, eid:int}} list
+
+(*) Join with '='
+:t from e in [{eid=1, dno=10}, {eid=2, dno=20}]
+  join x = e.dno + 10;
+> val it : {e:{dno:int, eid:int}, x:int} list
+
+(* Set operations ------------------------------------------------- *)
+:t from i in [1, 2, 3]
+  union [4, 5];
+> val it : int list
+
+:t from i in [1, 2, 3]
+  union [4, 5], [6, 7];
+> val it : int list
+
+:t from i in [1, 2, 3]
+  except [2];
+> val it : int list
+
+:t from i in [1, 2, 3]
+  intersect [2, 3, 4];
+> val it : int list
+
+:t from i in [1, 1, 2]
+  union distinct [2, 3];
+> val it : int list
+
+(* Group operation ------------------------------------------------ *)
+:t from i in [1, 2, 3]
+  group i;
+> val it : int list
+
+:t from i in [1, 2, 2, 3]
+  group i mod 2;
+> val it : int list
+
+:t from i in [1, 2, 3]
+  group i compute {elements};
+> val it : {`elements`:int list, i:int} list
+
+:t from i in [1, 2, 3]
+  group i compute {elements, a = "xyz"};
+> val it : {a:string, `elements`:int list, i:int} list
+
+:t from i in [1,2]
+  group i + 1 compute {length elements};
+> stdIn:2.9-2.14 Error: cannot derive label for group expression
+>   raised at: stdIn:2.9-2.14
+
+:t from i in [1,2]
+  group i compute {length elements};
+> stdIn:2.20-2.35 Error: cannot derive label for expression length elements
+>   raised at: stdIn:2.20-2.35
+
+:t from i in [1, 2, 2, 3]
+  group i compute {n = List.length elements};
+> val it : {i:int, n:int} list
+
+:t from e in [{deptno=10, sal=1000}, {deptno=20, sal=2000}, {deptno=10, sal=1500}]
+  group e.deptno compute {total = List.foldl (fn (r, acc) => r.sal + acc) 0 elements};
+> val it : {deptno:int, total:int} list
+
+:t from (i,j) in [(1,2),(3,4)]
+  group j compute {n = length elements, two = 2};
+> val it : {j:int, n:int, two:int} list
+
+:t from (i,j) in [(1,2),(3,4)]
+  group j compute {j = length elements};
+> stdIn:2.20 Error: duplicate field name 'j' in group
+>   raised at: stdIn:2.20
+
+:t from i in [1, 2, 3]
+  group {} compute elements;
+> val it : int list list
+
+(* Compute operation ---------------------------------------------- *)
+
+:t from i in [1, 2, 3]
+  compute {sum = List.foldl (op +) 0 elements};
+> val it : {sum:int}
+
+:t from i in [1, 2, 3]
+  compute List.length elements;
+> val it : int
+
+:t from i in [1, 2, 3]
+  compute {elements, a = "xyz"};
+> val it : {a:string, `elements`:int list}
+
+(* Correlated subqueries ------------------------------------------ *)
+:t from i in [1, 2, 3]
+  where (exists j in [1, 2] where j = i);
+> val it : int list
+
+:t from r in [{a=1, b=2}, {a=2, b=3}]
+  where (exists s in [{x=1}, {x=3}] where s.x = r.a);
+> val it : {a:int, b:int} list
+
+(* Advanced query steps ------------------------------------------- *)
+
+(*) Into step (applies function to entire collection)
+:t from i in [1, 2, 3]
+  into List.length;
+> val it : int
+
+:t from i in [1, 2, 3]
+  into (fn xs => List.foldl (op +) 0 xs);
+> val it : int
+
+(*) Through step (applies table function and scans result)
+:t from i in [1, 2, 3]
+  through j in (fn _ => [4, 5, 6]);
+> val it : int list
+
+(*) Unorder step (converts list to bag)
+:t from i in [1, 2, 3]
+  unorder;
+> val it : int bag
+
+(*) EXISTS queries - always return bool
+
+(*) Simple exists
+:t exists i in [1, 2, 3];
+> val it : bool
+
+(*) Exists with empty list
+:t exists i in [];
+> val it : bool
+
+(*) Exists with multiple scans
+:t exists i in [1, 2, 3], j in [4, 5];
+> val it : bool
+
+(*) Exists with join condition
+:t exists i in [1, 2, 3], j in [4, 5] on i < j;
+> val it : bool
+
+(*) Exists with yield
+:t exists i in [1, 2, 3] yield i * 2;
+> val it : bool
+
+(*) Nested exists in scan
+:t exists i in (from j in [1, 2] yield j + 1);
+> val it : bool
+
+(*) Exists with distinct
+:t exists i in [1, 2, 3] distinct;
+> val it : bool
+
+(*) Exists with order
+:t exists i in [1, 2, 3] order i;
+> val it : bool
+
+(*) Exists with skip and take
+:t exists i in [1, 2, 3] skip 1 take 1;
+> val it : bool
+
+(*) FORALL queries - always return bool
+
+(*) Simple forall with require
+:t forall i in [1, 2, 3] require i > 0;
+> val it : bool
+
+(*) Forall with multiple scans
+:t forall i in [1, 2, 3], j in [4, 5] require i < j;
+> val it : bool
+
+(*) Forall with join condition and require
+:t forall i in [1, 2, 3], j in [4, 5] on i < j require i + j > 0;
+> val it : bool
+
+(*) INTO - can only occur in FROM queries, must be last step
+
+(*) Simple into with sum
+:t from i in [1, 2, 3] into sum;
+> val it : int
 
 (*) invalid last step
 :t
