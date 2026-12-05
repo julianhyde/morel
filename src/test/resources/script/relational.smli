@@ -16,6 +16,74 @@
  * language governing permissions and limitations under the
  * License.
  *)
+from i in [1, 2, 3] yield i;
+> val it = [1,2,3] : int list
+
+from i in [1, 2, 3] where i > 1;
+> val it = [2,3] : int list
+
+from i in [1, 2, 3] yield i - 5;
+> val it = [~4,~3,~2] : int list
+
+from i in [1, 2, 3] yield {j = i - 5, k = String.sub("abc", i - 1)};
+> val it = [{j=~4,k=#"a"},{j=~3,k=#"b"},{j=~2,k=#"c"}] : {j:int, k:char} list
+
+from i in [1, 2, 3], j in [3, 5] where i = j;
+> val it = [{i=3,j=3}] : {i:int, j:int} list
+
+from i in [(2,1), (3,1), (1,1)] union distinct [(1,1), (4,1), (3,2)];
+> val it = [(2,1),(3,1),(1,1),(4,1),(3,2)] : (int * int) list
+
+(* In a plan, a set operator that removes duplicates, such as `union
+ * distinct`, prints as `union`; one that keeps them, such as `union`,
+ * prints as `union [all]`. *)
+from i in [2, 3, 1] union distinct [1, 4], [3];
+> val it = [2,3,1,4] : int list
+Sys.planEx "core";
+> val it =
+>   {_|
+> val it =
+>   union : int list
+>     [2, 3, 1] : int list
+>     [1, 4] : int list
+>     [3] : int list
+> |_} : string
+from i in [2, 3, 1] union [1, 4], [3];
+> val it = [2,3,1,1,4,3] : int list
+Sys.planEx "core";
+> val it =
+>   {_|
+> val it =
+>   union [all] : int list
+>     [2, 3, 1] : int list
+>     [1, 4] : int list
+>     [3] : int list
+> |_} : string
+
+from i in [3,1,2] order i;
+> val it = [1,2,3] : int list
+
+from i in [3,1,2] order DESC i;
+> val it = [3,2,1] : int list
+
+from t in [(1,1),(2,0),(1,0)] order t;
+> val it = [(1,0),(1,1),(2,0)] : (int * int) list
+
+from t in [(1,1),(2,0),(1,0)] order DESC t;
+> val it = [(2,0),(1,1),(1,0)] : (int * int) list
+
+from (i,j) in [(1,1),(2,0),(1,0)] order (j, DESC i);
+> val it = [{i=2,j=0},{i=1,j=0},{i=1,j=1}] : {i:int, j:int} list
+
+from i in [1,2,3,4,5] skip 2;
+> val it = [3,4,5] : int list
+
+from i in [1,2,3,4,5] take 3;
+> val it = [1,2,3] : int list
+
+from i in [1,2,3,4,5] skip 1 take 3;
+> val it = [2,3,4] : int list
+
 Sys.set ("lineWidth", 78);
 > val it = () : unit
 Sys.set ("printDepth", 6);
@@ -1069,6 +1137,13 @@ from i in bag [1,2] join j in ["a"] on ordinal = 0;
 from i in [1,2] left join j in ["a","b"] on ordinal mod 2 = 0;
 > val it = [{i=1,j=SOME "a"},{i=2,j=SOME "a"}] : {i:int, j:string option} list
 
+(* 'ordinal' in a lateral scan's source expression (not a subquery)
+ * refers to the position of the row from the preceding scan. *)
+from i in [10,20,30],
+    j in [i + ordinal]
+  yield j;
+> val it = [10,21,32] : int list
+
 (* Outer joins ---------------------------------------------------- *)
 
 (* The source of a 'right join' or 'full join' generates null rows on its
@@ -1465,6 +1540,22 @@ from e in emps
   order DESC current;
 > val it = [30,20,10] : int list
 
+(*) atom 'yield' followed by 'distinct' and 'order DESC'
+from e in emps
+  yield e.deptno
+  distinct
+  order DESC current;
+> val it = [30,20,10] : int list
+
+(*) record 'yield' followed by 'order DESC current'
+from e in emps
+  yield {e.deptno, e.name}
+  order DESC current;
+> val it =
+>   [{deptno=30,name="Shaggy"},{deptno=30,name="Scooby"},
+>    {deptno=20,name="Velma"},{deptno=10,name="Fred"}]
+>   : {deptno:int, name:string} list
+
 (*) anonymous 'yield' followed by 'distinct'
 from i in [1, 2, 3],
     j in [1, 2, 3]
@@ -1575,6 +1666,90 @@ from i in [1,2]
 from i in [1,2,3] group {} compute c = count over ();
 > stdIn:1.36 Error: unbound variable or constructor: c
 >   raised at: stdIn:1.36
+
+(*) group by i with elements in compute
+from i in [1,2]
+  group i compute {elements};
+> val it = [{`elements`=[1],i=1},{`elements`=[2],i=2}]
+>   : {`elements`:int list, i:int} list
+
+(*) EXISTS queries - always return bool
+
+(*) Simple exists - true case
+exists i in [1, 2, 3];
+> val it = true : bool
+
+(*) Simple exists - false case
+exists i in [];
+> val it = false : bool
+
+(*) Exists with where clause - true
+exists i in [1, 2, 3] where i > 2;
+> val it = true : bool
+
+(*) Exists with where clause - false
+exists i in [1, 2, 3] where i > 10;
+> val it = false : bool
+
+(*) Exists with multiple scans
+exists i in [1, 2], j in [3, 4];
+> val it = true : bool
+
+(*) Exists with join condition
+exists i in [1, 2, 3], j in [4, 5] on i < j;
+> val it = true : bool
+
+(*) FORALL queries - always return bool
+
+(*) Simple forall - true case
+forall i in [1, 2, 3] require i > 0;
+> val it = true : bool
+
+(*) Simple forall - false case
+forall i in [1, 2, 3] require i > 2;
+> val it = false : bool
+
+(*) Forall with where and require - true
+forall i in [1, 2, 3] where i < 10 require i > 0;
+> val it = true : bool
+
+(*) Forall with where and require - false
+forall i in [1, 2, 3, 4, 5] where i > 2 require i < 4;
+> val it = false : bool
+
+(*) Iterate over the 3 of 4 boolean combinations where a implies b
+forall (a,b) in [(false,false),(false,true),(true,true)] where a require b;
+> val it = true : bool
+
+(*) Related to previous
+from (a,b) in [(false,false),(false,true),(true,true)] where not (a implies b);
+> val it = [] : {a:bool, b:bool} list
+
+(*) For one of the 4 combinations, a does not imply b
+forall a in [false,true], b in [false,true] where a require b;
+> val it = false : bool
+
+(*) Related to previous
+from a in [false,true], b in [false,true] where not (a implies b);
+> val it = [{a=true,b=false}] : {a:bool, b:bool} list
+
+(*) Changing 'require' to 'where not' alters the meaning
+forall a in [false,true], b in [false,true] where a where not b require true;
+> val it = true : bool
+
+(*) INTO queries - type depends on function
+
+(*) Simple into with sum
+from i in [1, 2, 3] into sum;
+> val it = 6 : int
+
+(*) Into with List.length
+from i in [1, 2, 3] into List.length;
+> val it = 3 : int
+
+(*) Into with custom function
+from i in [10, 20, 30] into (fn x => List.length x + 1);
+> val it = 4 : int
 from i in [1,2]
   compute 1 + 2;
 > val it = 3 : int
@@ -1622,6 +1797,11 @@ from x in [{a = {a = 1}}, {a = {a = 2}}]
 from (x, y) in [(1,2),(3,4),(3,0)]
   group x + y;
 > val it = [3,7] : int list
+
+(*) As previous, but the anonymous key is a tuple.
+from (x, y) in [(1,2),(3,4),(3,0)]
+  group (x + y, x - y);
+> val it = [(3,~1),(7,~1),(3,3)] : (int * int) list
 
 (* "over" is only valid inside "compute" *)
 from i in [2, 1, 2]
@@ -1720,6 +1900,11 @@ from x in (Bag.fromList [NONE, NONE : int option])
 from i in [2, 1, 2]
   compute 1;
 > val it = 1 : int
+(* "count" used as an ordinary function ("over" is not present). Its
+ * argument is a collection, so a list is as good as a bag. *)
+from i in [2, 1, 2]
+  compute count ["a", "b"];
+> val it = 2 : int
 (*) "count" used as an ordinary function ("over" is not present)
 from i in [2, 1, 2]
   compute count (bag ["a", "b"]);
@@ -2021,6 +2206,10 @@ from i in [1, 2, 3]
 elements;
 > stdIn:1.1-1.9 Error: 'elements' is only valid in a 'compute' clause
 >   raised at: stdIn:1.1-1.9
+
+(*) ... even after a user binding of that name
+val `elements` = 1;
+> val `elements` = 1 : int
 
 length elements;
 > stdIn:1.8-1.16 Error: 'elements' is only valid in a 'compute' clause
@@ -2494,6 +2683,61 @@ from i in [2, 1, 2, 2, 2, 3] except [2, 2, 4], [2, 2, 2];
 from i in [1,2,3,4,5,1,5,1,2] except [2,4];
 > val it = [1,3,5,1,5,1,2] : int list
 
+from i in [1,2,3] except [4,5];
+> val it = [1,2,3] : int list
+
+from i in [1,2,3] intersect [4,5,6];
+> val it = [] : int list
+
+from x in [1,1], y in [2,3];
+> val it = [{x=1,y=2},{x=1,y=3},{x=1,y=2},{x=1,y=3}] : {x:int, y:int} list
+
+from x in [1,1], y in [2,3] yield x + y;
+> val it = [3,4,3,4] : int list
+
+from x in [1,1], y in [2,3] on x = y;
+> val it = [] : {x:int, y:int} list
+
+from x in [1,1], y in [2,1] on x < y yield x;
+> val it = [1,1] : int list
+
+from e in [10,20] join d in [10,30] on e = d yield e;
+> val it = [10] : int list
+
+from e in [{d=20,e="x"},{d=10,e="y"},{d=10,e="z"}]
+  join d in [{d=10,n="a"},{d=30,n="b"}] on e.d = d.d;
+> val it = [{d={d=10,n="a"},e={d=10,e="y"}},{d={d=10,n="a"},e={d=10,e="z"}}]
+>   : {d:{d:int, n:string}, e:{d:int, e:string}} list
+
+(* An `on` condition reads the row the scan just produced, so a scan
+ * variable shadows an outer value of the same name, whether or not that
+ * value is a record. *)
+let
+  val d = 10
+in
+  from e in [{d=20,e="x"},{d=10,e="y"}]
+    join d in [{d=10,n="a"},{d=30,n="b"}] on e.d = d.d
+    yield {e.e, d.n}
+end;
+> val it = [{e="y",n="a"}] : {e:string, n:string} list
+let
+  val d = {d=99,n="z"}
+in
+  from e in [{d=20,e="x"},{d=10,e="y"}]
+    join d in [{d=10,n="a"},{d=30,n="b"}] on e.d = d.d
+    yield {e.e, d.n}
+end;
+> val it = [{e="y",n="a"}] : {e:string, n:string} list
+
+from i in [2,3,1,2] group i;
+> val it = [2,3,1] : int list
+
+from i in [2,3,1,2] group i order i;
+> val it = [1,2,3] : int list
+
+from i in [2,7,3,2] group {j = i div 2, k = i mod 2};
+> val it = [{j=1,k=0},{j=3,k=1},{j=1,k=1}] : {j:int, k:int} list
+
 (*) Hybrid union/intersect/except (list and bag) yields bag
 from d in scott.depts yield d.deptno;
 > val it = [10,20,30,40] : int bag
@@ -2514,6 +2758,7 @@ from d in scott.depts yield d.deptno except [10, 15, 20];
 val orders = [{id=1, items=["beer"]}, {id=2, items=[]}];
 > val orders = [{id=1,items=["beer"]},{id=2,items=[]}]
 >   : {id:int, items:string list} list
+
 from r in orders
   union r.items;
 > stdIn:2.9 Error: unbound variable or constructor: r
@@ -2805,6 +3050,16 @@ group k compute {x = (fn vs => k + List.length vs) over v};
 from (x, y, z) in [("a", "p", "e"), ("m", "a", "n"), ("a", "l", "e"), ("a", "w", "e")]
   group x compute {z = (fn ys => concat (x :: ys)) over y};
 > val it = [{x="a",z="aplw"},{x="m",z="ma"}] : {x:string, z:string} list
+
+(* A bare (non-record) `compute` whose aggregate is a qualified structure
+ * member (e.g. `List.length`, `Bag.hd`), with an empty and a non-empty
+ * key. With a key, the result's field is named after the member. *)
+from e in [1, 2, 3] group {} compute List.length over e;
+> val it = [3] : int list
+from e in [1, 2, 3] group {} compute Bag.hd over e;
+> val it = [1] : int list
+from e in [1, 2, 3] group {k = e mod 2} compute List.length over e;
+> val it = [{k=1,length=2},{k=0,length=1}] : {k:int, length:int} list
 
 (*) similar, but with composite key
 from (x, y, z) in [("a", "p", "e"), ("m", "a", "n"), ("a", "l", "e"), ("a", "w", "e")]
@@ -3203,6 +3458,15 @@ from
 > val it = [{c1=1,c5=5}] : {c1:int, c5:int} list
 
 (*) Patterns left of 'in'
+fun mustBeList (list: 'a list) = list;
+> val mustBeList = fn : 'a list -> 'a list
+
+fun sumPairs pairs =
+  from (l, r) in mustBeList pairs
+  yield l + r;
+> val sumPairs = fn : (int * int) list -> int list
+
+(*) Patterns left of 'in'
 fun sumPairs pairs =
   from (l, r) in (pairs : 'a list)
   yield l + r;
@@ -3455,6 +3719,28 @@ from t1 in triples, t2 in triples
 >    {t1={foo=fn,x=2,y=6},t2={foo=fn,x=2,y=6}}]
 >   : {t1:{foo:int -> int, x:int, y:int}, t2:{foo:int -> int, x:int, y:int}}
 >     list
+ (* (~1+2,2) < (~3+5,5) < (~2+6,6) *)
+
+(*) A deep nested loop
+from e in
+  (from e in
+    (from e in
+      (from e in
+        (from e in
+          (from e in
+            (from e in
+              (from e in emps
+               yield e)
+             yield e)
+           yield e)
+         yield e)
+       yield e)
+     yield e)
+   yield e);
+> val it =
+>   [{deptno=10,id=100,name="Fred"},{deptno=20,id=101,name="Velma"},
+>    {deptno=30,id=102,name="Shaggy"},{deptno=30,id=103,name="Scooby"}]
+>   : {deptno:int, id:int, name:string} list
  (* (~1+2,2) < (~3+5,5) < (~2+6,6) *)
 
 (*) A deep nested loop
