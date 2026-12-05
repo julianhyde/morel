@@ -478,6 +478,9 @@ from e in (from x in [1, 2, 3] unorder) into Test.overCount;
 from e in [1, 2, 3] into Test.overCount;
 > val it = 1003 : int
 
+Sys.unset "excludeStructures";
+> val it = () : unit
+
 (*) overAgg into, selects list variant in list context
 from i in [1, 2, 3] into overAgg;
 > val it = "list" : string
