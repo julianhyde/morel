@@ -141,6 +141,23 @@ public class Compiler {
 
       public void getBindings(Consumer<Binding> outBindings) {
         bindings.forEach(outBindings);
+        // A declaration whose pattern is not an identifier, such as
+        // 'val (x, y) = (1, true)' or 'val x = 1 and y = true', has no
+        // binding above; report each name that its pattern binds, without
+        // a value.
+        if (decl instanceof Core.ValDecl) {
+          ((Core.ValDecl) decl)
+              .forEachBinding(
+                  (pat, exp, overloadPat, pos) -> {
+                    if (!(pat instanceof Core.IdPat)) {
+                      final List<Binding> patBindings = new ArrayList<>();
+                      Compiles.acceptBinding(typeSystem, pat, patBindings);
+                      patBindings.stream()
+                          .filter(b -> b.id != skipPat)
+                          .forEach(outBindings);
+                    }
+                  });
+        }
       }
     };
   }

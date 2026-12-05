@@ -283,6 +283,12 @@ end;
 > val r : {x:int, y:bool}
 :t val i = #x {x = 1, y = true};
 > val i : int
+:t val (x, y) = (1, true);
+> val x : int
+> val y : bool
+:t val {x, y} = {y = 1, x = true};
+> val x : bool
+> val y : int
 
 (*) Polymorphic type variables
 :t fn _ => 42;
@@ -550,6 +556,11 @@ in
   {c = String.sub("abc", i), i}
 end;
 > val it : {c:char, i:int}
+
+:t val x = 1
+and y = ("hello", "world");
+> val x : int
+> val y : string * string
 
 (*) Cannot be typed, since the parameter f is in a monomorphic position
 :t fn f => (f true, f 0);
