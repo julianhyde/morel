@@ -65,6 +65,7 @@ import net.hydromatic.morel.eval.BuiltInExn;
 import net.hydromatic.morel.eval.MorelRuntimeException;
 import net.hydromatic.morel.eval.Prop;
 import net.hydromatic.morel.eval.Session;
+import net.hydromatic.morel.eval.Unit;
 import net.hydromatic.morel.foreign.Calcite;
 import net.hydromatic.morel.foreign.DataSet;
 import net.hydromatic.morel.foreign.ForeignValue;
@@ -817,7 +818,11 @@ public class Main {
           // For type-only mode, get bindings without evaluation
           Consumer<Binding> typeOnlyConsumer =
               binding -> {
-                bindings.add(binding);
+                if (binding.exp != null || binding.value != Unit.INSTANCE) {
+                  // A name that part of a pattern binds has no value, so
+                  // print it but do not bind it.
+                  bindings.add(binding);
+                }
                 outLines.accept(
                     "val " + binding.id.name + " : " + binding.id.type);
               };
