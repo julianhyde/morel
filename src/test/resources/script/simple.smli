@@ -51,6 +51,21 @@ fun g x = let fun f x = x + 1 in f (f x) end;
 g 5;
 > val it = 7 : int
 
+(* You can mix constructors (SOME) and 'op ::' in patterns,
+ * and constructors have the higher precedence. *)
+let
+  val option_list = [SOME 1, NONE]
+in
+  let
+    val SOME x :: y = option_list
+  in
+    (y, x)
+  end
+end;
+> stdIn:5.9-5.34 Warning: match nonexhaustive
+>   raised at: stdIn:5.9-5.34
+> val it = ([NONE],1) : int option list * int
+
 (* Literals ------------------------------------------------------- *)
 
 1;

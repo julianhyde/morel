@@ -2238,8 +2238,10 @@ Pat pat5() :
   }
 }
 
-/** Parses a pattern that is a type constructor (an identifier) followed by a
- * pattern. For now, assume that it has precedence level 4. */
+/** Parses a pattern that is a type constructor (an identifier) followed by
+ * an atomic pattern, or a layered pattern. A constructor application binds
+ * more tightly than {@code ::}, so {@code SOME x :: y} is
+ * {@code (SOME x) :: y}. */
 Pat pat4() :
 {
   final Id id;
@@ -2254,7 +2256,9 @@ Pat pat4() :
           (Ast.IdPat) ast.idPat(id.pos(), id.name), pat);
     }
   |
-    pat = pat() { return ast.conPat(id.pos().plus(pat.pos()), id, pat); }
+    pat = atomPat() {
+      return ast.conPat(id.pos().plus(pat.pos()), id, pat);
+    }
   |
     // id was not followed by pattern: it must be pattern
     { return ast.idPat(id.pos(), id.name); }
