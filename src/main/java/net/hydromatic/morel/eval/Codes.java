@@ -1631,7 +1631,14 @@ public abstract class Codes {
 
     @Override
     public Object eval(Stack stack) {
-      return new TailCall((Applicable) fnCode.eval(stack), argCode.eval(stack));
+      final Object fn = fnCode.eval(stack);
+      final Object arg = argCode.eval(stack);
+      if (fn instanceof Applicable) {
+        return new TailCall((Applicable) fn, arg);
+      }
+      // A partially applied built-in, such as 'List.filter f', is not a closure
+      // and makes no tail calls, so call it now.
+      return ((Applicable1) fn).apply(arg);
     }
 
     @Override

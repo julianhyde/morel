@@ -240,4 +240,45 @@ checker 9;
 isEven 10;
 > val it = true : bool
 
+(*) Apply a function that is a field of a record value
+val r = {f = fn d => d + 1, n = 1};
+> val r = {f=fn,n=1} : {f:int -> int, n:int}
+#f r 10;
+> val it = 11 : int
+r.f 10;
+> val it = 11 : int
+#f r (#n r);
+> val it = 2 : int
+val g = #f r;
+> val g = fn : int -> int
+g 3;
+> val it = 4 : int
+fun k x = #f r x;
+> val k = fn : int -> int
+k 5;
+> val it = 6 : int
+from i in [1, 2] yield #f r i;
+> val it = [2,3] : int list
+val n = {m = {f = fn d => d * 2}};
+> val n = {m={f=fn}} : {m:{f:int -> int}}
+#f (#m n) 10;
+> val it = 20 : int
+val t = (fn x => x + 1, 2);
+> val t = (fn,2) : (int -> int) * int
+#1 t 5;
+> val it = 6 : int
+(*) The function is a partially applied built-in
+val p = {f = List.filter (fn x => x > 1)};
+> val p = {f=fn} : {f:int list -> int list}
+#f p [1, 2, 3];
+> val it = [2,3] : int list
+fun k x = #f p x;
+> val k = fn : int list -> int list
+k [1, 2, 3];
+> val it = [2,3] : int list
+fun ap f x = f x;
+> val ap = fn : ('a -> 'b) -> 'a -> 'b
+ap (List.filter (fn x => x > 1)) [1, 2, 3];
+> val it = [2,3] : int list
+
 (*) End closure.smli

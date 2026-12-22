@@ -352,7 +352,13 @@ public class Compiler {
       final Code code = compile2(cx, expression);
       if (!code.isConstant() && canFold(code)) {
         try {
-          return Codes.constant(code.eval(Stack.withCapacity(code.maxSlots())));
+          final Object value = code.eval(Stack.withCapacity(code.maxSlots()));
+          if (value instanceof Applicable || value instanceof Applicable1) {
+            // A function, such as '#f r' where 'r' is a record value, is not
+            // considered 'constant'; see Inliner.visit(Core.Id).
+            return code;
+          }
+          return Codes.constant(value);
         } catch (MorelRuntimeException e) {
           // fall through
         }

@@ -184,12 +184,20 @@ public class Inliner extends EnvShuttle {
       @SuppressWarnings("rawtypes")
       final List list = ((Core.Literal) apply2.arg).unwrap(List.class);
       final Object o = list.get(selector.slot);
-      if (o instanceof Applicable || o instanceof Macro) {
+      if (o instanceof Applicable
+          || o instanceof Applicable1
+          || o instanceof Macro) {
         // E.g. apply is '#filter List', o is ListCodes.LIST_FILTER,
         // builtIn is BuiltIn.LIST_FILTER.
         final BuiltIn builtIn = Codes.BUILT_IN_MAP.get(o);
         if (builtIn != null) {
           return core.functionLiteral(apply2.type, builtIn);
+        }
+        if (!(o instanceof Macro)) {
+          // A function that is not a BuiltIn, such as the closure in
+          // '#f {f = fn x => x + 1}', is not considered 'constant' (see
+          // visit(Core.Id)). Leave the selector to be applied at run time.
+          return apply2;
         }
       }
       return core.valueLiteral(apply2, o);
