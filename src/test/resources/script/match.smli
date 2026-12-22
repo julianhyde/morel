@@ -493,4 +493,36 @@ map (fn {b, ...} => b) [x];
 let fun f {b, ...} = b in f x end;
 > val it = 2 : int
 
+(* A constant record that is matched by several branches, one of which binds a
+ * value that has no literal, such as a list or a function. *)
+val r = {f = fn i => i + 1, l = [1, 2], n = 1};
+> val r = {f=fn,l=[1,2],n=1} : {f:int -> int, l:int list, n:int}
+case r of {l = [], ...} => 0 | {l, ...} => List.length l;
+> val it = 2 : int
+case r of {n = 0, ...} => 0 | {f, ...} => f 7;
+> val it = 8 : int
+(case r of {n = 0, f, ...} => f | {f, ...} => f) 8;
+> val it = 9 : int
+val r = {n = 1, q = (bag [1, 2], {i = 1, s = "x"}), t = SOME [3]};
+> val r = {n=1,q=([1,2],{i=1,s="x"}),t=SOME [3]}
+>   : {n:int, q:int bag * {i:int, s:string}, t:int list option}
+case r of {n = 0, ...} => NONE | {q = (b, _), ...} => SOME b;
+> val it = SOME ([1,2]) : int bag option
+case r of {n = 0, ...} => NONE | {q = (_, s), ...} => SOME s;
+> val it = SOME {i=1,s="x"} : {i:int, s:string} option
+case r of {n = 0, ...} => NONE | {q, ...} => SOME q;
+> val it = SOME ([1,2],{i=1,s="x"}) : (int bag * {i:int, s:string}) option
+case r of {n = 0, ...} => NONE | {t, ...} => t;
+> val it = SOME [3] : int list option
+val r = {d = decimal "1.5", n = 1, t = Time.fromSeconds 3};
+> val r = {d=1.5,n=1,t=3000000000} : {d:decimal, n:int, t:time}
+case r of {n = 0, ...} => NONE | {d, ...} => SOME d;
+> val it = SOME 1.5 : decimal option
+case r of {n = 0, ...} => NONE | {t, ...} => SOME t;
+> val it = SOME 3000000000 : time option
+val d = decimal "2.5";
+> val d = 2.5 : decimal
+case SOME d of NONE => d | SOME e => e;
+> val it = 2.5 : decimal
+
 (*) End match.smli
