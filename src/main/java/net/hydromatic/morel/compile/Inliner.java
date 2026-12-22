@@ -22,7 +22,6 @@ import static java.lang.String.format;
 import static java.util.Objects.requireNonNull;
 import static net.hydromatic.morel.ast.CoreBuilder.core;
 import static net.hydromatic.morel.util.Pair.forEach;
-import static net.hydromatic.morel.util.PairList.zip;
 import static net.hydromatic.morel.util.Static.allMatch;
 
 import com.google.common.collect.ImmutableList;
@@ -30,7 +29,6 @@ import com.google.common.collect.ImmutableMap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicReference;
 import net.hydromatic.morel.ast.Core;
 import net.hydromatic.morel.ast.Op;
 import net.hydromatic.morel.ast.Pos;
@@ -268,19 +266,25 @@ public class Inliner extends EnvShuttle {
         for (Core.Match match : matchList) {
           final PairList<Core.NamedPat, Object> binds = PairList.of();
           if (Closure.bindRecurse(match.pat, value, binds::add)) {
-            final AtomicReference<Core.Exp> r =
-                new AtomicReference<>(match.exp);
-            binds.forEach(
-                (pat, v) -> {
-                  // Pattern like "x => x + 1" where x binds to the literal.
-                  // Convert to: let x = <literal> in <match.exp>
-                  final Core.Exp e = valueToExp(typeSystem, pat.type, v);
-                  r.set(
-                      core.let(
-                          core.nonRecValDecl(caseOf.pos(), pat, null, e),
-                          requireNonNull(r.get())));
-                });
-            return requireNonNull(r.get());
+            Core.Exp r = match.exp;
+            for (Map.Entry<Core.NamedPat, Object> bind : binds) {
+              // Pattern like "x => x + 1" where x binds to the literal.
+              // Convert to: let x = <literal> in <match.exp>
+              final Core.NamedPat pat = bind.getKey();
+              final Core.Exp e =
+                  valueToExp(typeSystem, pat.type, bind.getValue());
+              if (e == null) {
+                // The value (say a list or a function) has no literal. Leave
+                // the "case", to be evaluated at run time.
+                r = null;
+                break;
+              }
+              r = core.let(core.nonRecValDecl(caseOf.pos(), pat, null, e), r);
+            }
+            if (r != null) {
+              return r;
+            }
+            break;
           }
           // Unknown pattern type; try next pattern
         }
@@ -521,7 +525,9 @@ public class Inliner extends EnvShuttle {
       case INT_LITERAL:
         return ((Core.Literal) exp).unwrap(Integer.class);
       case VALUE_LITERAL:
-        return ((Core.Literal) exp).unwrap(List.class);
+        // Not every value is a list; a decimal, for example, is not.
+        final Object o = ((Core.Literal) exp).valueObject();
+        return o instanceof List ? o : null;
       case TUPLE:
         final Core.Tuple tuple = (Core.Tuple) exp;
         final ImmutableList.Builder<Object> args = ImmutableList.builder();
@@ -559,9 +565,13 @@ public class Inliner extends EnvShuttle {
     }
   }
 
-  /** Converts a runtime value to constant expression (usually a literal). */
+  /**
+   * Converts a runtime value to constant expression (usually a literal), or
+   * returns null if the value -- for example, a list, a record or a function --
+   * cannot be converted.
+   */
   @SuppressWarnings("unchecked")
-  private static Core.Exp valueToExp(
+  private static Core.@Nullable Exp valueToExp(
       TypeSystem typeSystem, Type type, Object value) {
     final List<Object> list;
     switch (type.op()) {
@@ -569,8 +579,18 @@ public class Inliner extends EnvShuttle {
         return core.literal((PrimitiveType) type, value);
 
       case DATA_TYPE:
+        // The values of some built-in datatypes, such as "bag", "decimal" and
+        // "time", are not a list of a constructor and its argument.
+        if (!(value instanceof List)
+            || ((List<Object>) value).isEmpty()
+            || !(((List<Object>) value).get(0) instanceof String)) {
+          return null;
+        }
         list = (List<Object>) value;
         String name = (String) list.get(0);
+        if (!((DataType) type).typeConstructors.containsKey(name)) {
+          return null;
+        }
         final Core.IdPat idPat = core.idPat(type, name, 0);
         Core.Id id = core.id(idPat);
         if (list.size() == 1) {
@@ -580,21 +600,24 @@ public class Inliner extends EnvShuttle {
             requireNonNull(
                 ((DataType) type).typeConstructors(typeSystem).get(name), name);
         Core.Exp arg = valueToExp(typeSystem, argType, list.get(1));
-        return core.apply(Pos.ZERO, type, id, arg);
+        return arg == null ? null : core.apply(Pos.ZERO, type, id, arg);
 
       case TUPLE_TYPE:
         final TupleType tupleType = (TupleType) type;
         list = (List<Object>) value;
-        return core.tuple(
-            tupleType,
-            zip(tupleType.argTypes, list)
-                .transform((t, v) -> valueToExp(typeSystem, t, v)));
+        final List<Core.Exp> args = new ArrayList<>();
+        for (int i = 0; i < list.size(); i++) {
+          final Core.Exp e =
+              valueToExp(typeSystem, tupleType.argTypes.get(i), list.get(i));
+          if (e == null) {
+            return null;
+          }
+          args.add(e);
+        }
+        return core.tuple(tupleType, args);
 
       default:
-        throw new AssertionError(
-            format(
-                "cannot convert value [%s] of type [%s] to expression",
-                value, type));
+        return null;
     }
   }
 
