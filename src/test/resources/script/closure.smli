@@ -281,4 +281,25 @@ fun ap f x = f x;
 ap (List.filter (fn x => x > 1)) [1, 2, 3];
 > val it = [2,3] : int list
 
+(* A plan may contain a constant that contains a function, such as a closure or
+ * a partially applied built-in. *)
+Sys.set ("stringDepth", 200);
+> val it = () : unit
+val p = {c = fn x => x + 1, f = List.filter (fn x => x > 1)};
+> val p = {c=fn,f=fn} : {c:int -> int, f:int list -> int list}
+#f p [1, 2];
+> val it = [2] : int list
+Sys.plan ();
+> val it =
+>   "apply(fnCode apply(fnValue nth:1, argCode constant([stackClosure, partialApply])), argCode constant([1, 2]))"
+>   : string
+#c p 1;
+> val it = 2 : int
+Sys.plan ();
+> val it =
+>   "apply(fnCode apply(fnValue nth:0, argCode constant([stackClosure, partialApply])), argCode constant(1))"
+>   : string
+Sys.unset "stringDepth";
+> val it = () : unit
+
 (*) End closure.smli

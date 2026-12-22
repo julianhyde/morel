@@ -47,15 +47,16 @@ public interface Applicable1<R, A0> extends Describable {
   /**
    * {@inheritDoc}
    *
-   * <p>This default implementation throws; this allows us to have lightweight
-   * implementations of {@link Applicable1} that are quick to instantiate
-   * (because they will be created at runtime as a curried function is applied
-   * to arguments in turn) but will never be asked to describe themselves as
-   * part of a plan.
+   * <p>This default implementation says only that this is a partially applied
+   * function; this allows us to have lightweight implementations of {@link
+   * Applicable1} that are quick to instantiate (because they will be created at
+   * runtime as a curried function is applied to arguments in turn). They appear
+   * in a plan if a constant, such as the record {@code {f = List.filter p}},
+   * contains one.
    */
   @Override
   default Describer describe(Describer describer) {
-    throw new UnsupportedOperationException("describe");
+    return describer.start("partialApply", d -> {});
   }
 }
 
