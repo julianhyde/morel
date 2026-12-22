@@ -5863,23 +5863,16 @@ public class TypeResolver {
         final Type argType = typeCon1.argTypeKey.toType(typeSystem);
         final Variable vArg = unifier.variable();
         pat2 = deducePatType(e, conPat.pat, termMap, null, vArg, t -> vArg);
-        final Term argTerm = toTerm(argType, Subst.EMPTY);
-        equiv(vArg, argTerm);
-        final Term term = toTerm(dataType, Subst.EMPTY);
-        if (argType instanceof TypeVar) {
-          // E.g. Suppose arg is "NODE 'b"
-          // (therefore argType is "'b", argTerm is "T7"),
-          // datatype is "('a,'b) tree"
-          // (therefore term is "tree(T8,T9)").
-          // We can say that argTerm (T7) is equivalent to
-          // the second type parameter (T9).
-          // It is sufficient to make vArg equivalent to T9.
-          //
-          // TODO: handle more complex types, e.g. "NODE (int * 'b)"
-          final Sequence sequence = (Sequence) term;
-          final TypeVar typeVar = (TypeVar) argType;
-          equiv(vArg, sequence.terms.get(typeVar.ordinal));
+        // The argument's type and the datatype share type variables. For
+        // example, given "datatype ('a, 'b) tree = NODE of int * 'b | ...",
+        // the pattern "NODE (i, x)" has type "(T8, T9) tree" and its argument
+        // has type "int * T9".
+        Subst subst = Subst.EMPTY;
+        for (int i = 0; i < dataType.arguments.size(); i++) {
+          subst = subst.plus(typeSystem.typeVariable(i), unifier.variable());
         }
+        equiv(vArg, toTerm(argType, subst));
+        final Term term = toTerm(dataType, subst);
         return reg(conPat.copy(conPat.tyCon, pat2), v, term);
 
       case CON0_PAT:

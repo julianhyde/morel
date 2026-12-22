@@ -476,4 +476,32 @@ case GREEN of RED => 1 | _ => 2;
 case SOME 3 of NONE => 0 | SOME n => n + 1;
 > val it = 4 : int
 
+(* In a pattern, the type of a constructor's argument is linked to the
+ * parameters of the datatype, even if it is a tuple, record or list. *)
+datatype ('a, 'b) pair = PAIR of 'a * 'b;
+> datatype ('a,'b) pair = PAIR of 'a * 'b
+fun first (PAIR (x, _)) = x;
+> val first = fn : ('a,'b) pair -> 'a
+first (PAIR (1, true)) + 1;
+> val it = 2 : int
+fun swap (PAIR (x, y)) = PAIR (y, x);
+> val swap = fn : ('a,'b) pair -> ('b,'a) pair
+fun inc (PAIR (x, _)) = x + 1;
+> val inc = fn : (int,'a) pair -> int
+inc (PAIR (true, 1));
+> stdIn:1.1-1.21 Error: Cannot deduce type: conflict: bool vs int
+>   raised at: stdIn:1.1-1.21
+case PAIR ("a", 2) of PAIR (s, _) => s;
+> val it = "a" : string
+datatype 'a labeled = LABELED of {label: string, v: 'a};
+> datatype 'a labeled = LABELED of {label:string, v:'a}
+fun valueOf (LABELED {label, v}) = v;
+> val valueOf = fn : 'a labeled -> 'a
+valueOf (LABELED {label = "x", v = [1]});
+> val it = [1] : int list
+datatype 'a wrapped = WRAPPED of 'a list;
+> datatype 'a wrapped = WRAPPED of 'a list
+case WRAPPED [1] of WRAPPED list => list;
+> val it = [1] : int list
+
 (*) End datatype.smli
