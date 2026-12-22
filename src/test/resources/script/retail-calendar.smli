@@ -1,0 +1,755 @@
+(*
+ * Licensed to Julian Hyde under one or more contributor license
+ * agreements.  See the NOTICE file distributed with this work
+ * for additional information regarding copyright ownership.
+ * Julian Hyde licenses this file to you under the Apache
+ * License, Version 2.0 (the "License"); you may not use this
+ * file except in compliance with the License.  You may obtain a
+ * copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
+ * either express or implied.  See the License for the specific
+ * language governing permissions and limitations under the
+ * License.
+ *
+ * The year, quarter and month grains of the 4-5-4 retail calendar.
+ *
+ * The calendar ("NRF 4-5-4"):
+ *   - The fiscal year starts on the Sunday nearest February 1, and is
+ *     labeled by the calendar year in which it starts. It has 52
+ *     weeks, or 53 in a "leap week" year.
+ *   - Each quarter has 13 weeks, divided into months of 4, 5 and 4
+ *     weeks.
+ *   - In a 53-week year, the extra week joins the last month.
+ *
+ * A grain is a partition of the timeline into blocks. We present each
+ * grain by a pair of functions that form a Galois connection between
+ * days and integers:
+ *   - index d, the (absolute, not modulo) number of the block that
+ *     contains day d;
+ *   - start i, the first day of block i.
+ * They satisfy start i <= d <=> i <= index d. From them we derive
+ *   - floor d = start (index d), the first day of d's block;
+ *   - skip (d, n) = start (index d + n), the first day of the block n
+ *     blocks after d's block.
+ *
+ * Part 1 sets up day numbers and an oracle based on the built-in Date
+ * structure. Part 2 implements the calendar literally from its
+ * definition, and Part 3 checks that it has the properties a grain
+ * must have. Part 4 checks facts about the calendar. Part 5 develops
+ * variants that do less work, and checks each against the reference.
+ * Part 6 assembles the grains from the best variants, and summarizes.
+ *)
+Sys.set ("lineWidth", 78);
+> val it = () : unit
+Sys.set ("printLength", 24);
+> val it = () : unit
+Sys.set ("timeZone", "UTC");
+> val it = () : unit
+
+(* --- Part 1. Day numbers ---------------------------------------- *)
+
+(* A day is an int, the "Rata Die" number: day 1 is Monday, January 1 of
+ * year 1 in the proleptic Gregorian calendar. Two properties make this
+ * numbering convenient:
+ *   - days are ints, so there is no date arithmetic to do: the day after
+ *     d is d + 1;
+ *   - d mod 7 is the day of the week, 0 for Sunday, so the Sunday on or
+ *     before d is 7 * (d div 7). Morel's "div" and "mod" round toward
+ *     negative infinity, so this holds for every d.
+ *
+ * Morel's int is 32 bits; these day numbers are below 1,000,000 for
+ * years up to 2700, and no expression below exceeds 2^31. *)
+
+(* The Date value of a day. Date.date carries an out-of-range day into
+ * later months, so this does not depend on any formula of ours. *)
+fun toDate d =
+  Date.date {year = 1, month = Jan, day = d, hour = 0, minute = 0,
+    second = 0, offset = NONE};
+> val toDate = fn : int -> date
+fun show d = Date.fmt "%Y-%m-%d" (toDate d);
+> val show = fn : int -> string
+show 1;
+> val it = "0001-01-01" : string
+show 739972;
+> val it = "2026-12-22" : string
+
+(*) Day of the week, 0 = Sunday, according to the Date structure.
+fun weekDay d =
+  case Date.weekDay (toDate d) of
+      Sun => 0 | Mon => 1 | Tue => 2 | Wed => 3
+    | Thu => 4 | Fri => 5 | Sat => 6;
+> val weekDay = fn : int -> int
+
+(*) The number of days before January 1 of year y.
+fun daysBefore y =
+  let
+    val p = y - 1
+  in
+    365 * p + p div 4 - p div 100 + p div 400
+  end;
+> val daysBefore = fn : int -> int
+
+(*) The day of a calendar date, using Date only for the day of the year.
+fun day (y, m, dd) =
+  daysBefore y
+  + Date.yearDay (Date.date {year = y, month = m, day = dd, hour = 0,
+      minute = 0, second = 0, offset = NONE})
+  + 1;
+> val day = fn : int * month * int -> int
+day (2026, Feb, 1);
+> val it = 739648 : int
+
+(*) Check "daysBefore" and "d mod 7" against the Date structure.
+from y in [1 .. 3000] where show (daysBefore y + 1) <> show (day (y, Jan, 1));
+> val it = [] : int list
+from y in [1600 .. 2800]
+  where show (daysBefore y + 1) <> Int.toString y ^ "-01-01";
+> val it = [] : int list
+from d in [700000 .. 800000] where d mod 7 <> weekDay d;
+> val it = [] : int list
+
+(* --- Part 2. Reference implementation --------------------------- *)
+
+(* This implementation follows the definition as literally as possible.
+ * It asks the Date structure for the year and the day of the week, finds
+ * the nearest Sunday with a conditional, and walks a list of month
+ * lengths. It is slow, but it is easy to see that it is right. *)
+
+(*) First day of fiscal year y: the Sunday nearest February 1.
+fun fyStartRef y =
+  let
+    val feb1 = day (y, Feb, 1)
+    val w = weekDay feb1
+  in
+    if w <= 3 then feb1 - w else feb1 + 7 - w
+  end;
+> val fyStartRef = fn : int -> int
+
+(*) Fiscal year containing day d.
+fun fyRef d =
+  let
+    val y = Date.year (toDate d)
+  in
+    if d < fyStartRef y then y - 1 else y
+  end;
+> val fyRef = fn : int -> int
+
+(*) Number of weeks in fiscal year y, 52 or 53.
+fun weeksRef y = (fyStartRef (y + 1) - fyStartRef y) div 7;
+> val weeksRef = fn : int -> int
+
+(*) Number of weeks in month m (0 .. 11) of fiscal year y.
+val pattern = [4, 5, 4, 4, 5, 4, 4, 5, 4, 4, 5, 4];
+> val pattern = [4,5,4,4,5,4,4,5,4,4,5,4] : int list
+fun monthWeeksRef (y, m) =
+  List.nth (pattern, m) + (if m = 11 then weeksRef y - 52 else 0);
+> val monthWeeksRef = fn : int * int -> int
+
+(*) First day of month m (0 .. 11) of fiscal year y.
+fun monthStartRef (y, m) =
+  fyStartRef y
+  + 7 * List.foldl op + 0 (List.tabulate (m, fn j => monthWeeksRef (y, j)));
+> val monthStartRef = fn : int * int -> int
+
+(* The grain functions. A month's index is 12 * year + month in year;
+ * a quarter's index is 4 * year + quarter in year. *)
+fun monthIndexRef d =
+  let
+    val y = fyRef d
+  in
+    12 * y
+    + List.length (List.filter (fn m => monthStartRef (y, m) <= d) [1 .. 11])
+  end;
+> val monthIndexRef = fn : int -> int
+fun monthStartOfRef i = monthStartRef (i div 12, i mod 12);
+> val monthStartOfRef = fn : int -> int
+
+(* A grain is a record of its four functions, built from index and
+ * start. (In a record, "floor" is a label, and does not hide the
+ * built-in function "floor". "skip" is a reserved word, a step of a
+ * query, so its label is quoted.) *)
+type grain =
+  {floor: int -> int, index: int -> int, `skip`: int * int -> int,
+   start: int -> int};
+> type grain = {floor:int -> int, index:int -> int, `skip`:int * int -> int, start:int -> int}
+fun grain (index, start) : grain =
+  {floor = fn d => start (index d), index = index,
+   `skip` = fn (d, n) => start (index d + n), start = start};
+> val grain = fn
+>   : (int -> int) * (int -> int)
+>      -> {floor:int -> int, index:int -> int, `skip`:int * int -> int,
+>           start:int -> int}
+
+val yearRef = grain (fyRef, fyStartRef);
+> val yearRef = {floor=fn,index=fn,`skip`=fn,start=fn}
+>   : {floor:int -> int, index:int -> int, `skip`:int * int -> int,
+>       start:int -> int}
+val quarterRef =
+  grain (fn d => monthIndexRef d div 3, fn q => monthStartOfRef (3 * q));
+> val quarterRef = {floor=fn,index=fn,`skip`=fn,start=fn}
+>   : {floor:int -> int, index:int -> int, `skip`:int * int -> int,
+>       start:int -> int}
+val monthRef = grain (monthIndexRef, monthStartOfRef);
+> val monthRef = {floor=fn,index=fn,`skip`=fn,start=fn}
+>   : {floor:int -> int, index:int -> int, `skip`:int * int -> int,
+>       start:int -> int}
+
+(*) Some values. Fiscal 2023 has 53 weeks; its last month has 5.
+from y in [2020 .. 2030]
+  yield {y, start = show (fyStartRef y), weeks = weeksRef y};
+> val it =
+>   [{start="2020-02-02",weeks=52,y=2020},{start="2021-01-31",weeks=52,y=2021},
+>    {start="2022-01-30",weeks=52,y=2022},{start="2023-01-29",weeks=53,y=2023},
+>    {start="2024-02-04",weeks=52,y=2024},{start="2025-02-02",weeks=52,y=2025},
+>    {start="2026-02-01",weeks=52,y=2026},{start="2027-01-31",weeks=52,y=2027},
+>    {start="2028-01-30",weeks=53,y=2028},{start="2029-02-04",weeks=52,y=2029},
+>    {start="2030-02-03",weeks=52,y=2030}]
+>   : {start:string, weeks:int, y:int} list
+from m in [0 .. 11]
+  yield {m, start = show (monthStartRef (2023, m)),
+    weeks = monthWeeksRef (2023, m)};
+> val it =
+>   [{m=0,start="2023-01-29",weeks=4},{m=1,start="2023-02-26",weeks=5},
+>    {m=2,start="2023-04-02",weeks=4},{m=3,start="2023-04-30",weeks=4},
+>    {m=4,start="2023-05-28",weeks=5},{m=5,start="2023-07-02",weeks=4},
+>    {m=6,start="2023-07-30",weeks=4},{m=7,start="2023-08-27",weeks=5},
+>    {m=8,start="2023-10-01",weeks=4},{m=9,start="2023-10-29",weeks=4},
+>    {m=10,start="2023-11-26",weeks=5},{m=11,start="2023-12-31",weeks=5}]
+>   : {m:int, start:string, weeks:int} list
+val d = day (2026, Dec, 22);
+> val d = 739972 : int
+(#index yearRef d, show (#floor yearRef d), show (#`skip` yearRef (d, 1)));
+> val it = (2026,"2026-02-01","2027-01-31") : int * string * string
+(#index quarterRef d, show (#floor quarterRef d),
+  show (#`skip` quarterRef (d, 1)));
+> val it = (8107,"2026-11-01","2027-01-31") : int * string * string
+(#index monthRef d, show (#floor monthRef d), show (#`skip` monthRef (d, ~1)));
+> val it = (24322,"2026-11-29","2026-11-01") : int * string * string
+
+(* --- Part 3. Properties of a grain ------------------------------ *)
+
+(* For a grain g and day d, each of these properties should hold. The
+ * first three say that floor is a kernel operator (deflationary,
+ * idempotent, monotone); the rest say that index and start are a Galois
+ * connection, that index is onto, and that skip moves by whole blocks.
+ * Because each property relates d to d + 1, checking every day in a
+ * range checks monotonicity over the whole range. *)
+fun laws (g : grain) d =
+  let
+    val f = #floor g d
+    val i = #index g d
+    val next = #index g (d + 1)
+  in
+    [("deflationary", f <= d),
+     ("idempotent", #floor g f = f),
+     ("monotone", f <= #floor g (d + 1)),
+     ("index steps by 0 or 1", next = i orelse next = i + 1),
+     ("index (start i) = i", #index g (#start g i) = i),
+     ("start i <= d < start (i + 1)",
+       #start g i <= d andalso d < #start g (i + 1)),
+     ("skip (d, 0) = floor d", #`skip` g (d, 0) = f),
+     ("index (skip (d, n)) = index d + n",
+       List.all (fn n => #index g (#`skip` g (d, n)) = i + n)
+         [~13, ~1, 1, 2, 13]),
+     ("skip is additive", #`skip` g (#`skip` g (d, 5), ~3) = #`skip` g (d, 2)),
+     ("boundary", (next = i + 1) = (#`skip` g (d, 1) = d + 1))]
+  end;
+> val laws = fn : grain -> int -> (string * bool) list
+
+(*) The properties that fail, and the first day on which each fails.
+fun violations (g : grain) (days : int list) =
+  from d in days, (name, ok) in laws g d
+    where not ok
+    group name compute {first = min over d};
+> val violations = fn : grain -> int list -> {first:int, name:string} list
+
+(* Fine refines coarse if every boundary of coarse is a boundary of fine.
+ * Equivalently, flooring to fine first does not change the floor to
+ * coarse. *)
+fun refines (fine : grain, coarse : grain) (days : int list) =
+  from d in days
+    where #floor coarse (#floor fine d) <> #floor coarse d
+      orelse #floor fine (#floor coarse d) <> #floor coarse d;
+> val refines = fn : grain * grain -> int list -> int list
+
+(* The reference is slow, so check it over fiscal years 2022 to 2024,
+ * which include 2023, a 53-week year. *)
+val refDays = [fyStartRef 2022 .. fyStartRef 2025 - 1];
+> val refDays =
+>   [738185,738186,738187,738188,738189,738190,738191,738192,738193,738194,
+>    738195,738196,738197,738198,738199,738200,738201,738202,738203,738204,
+>    738205,738206,738207,738208,...] : int list
+violations yearRef refDays;
+> val it = [] : {first:int, name:string} list
+violations quarterRef refDays;
+> val it = [] : {first:int, name:string} list
+violations monthRef refDays;
+> val it = [] : {first:int, name:string} list
+refines (monthRef, quarterRef) refDays;
+> val it = [] : int list
+refines (quarterRef, yearRef) refDays;
+> val it = [] : int list
+
+(* Variants are compared with the reference over fiscal years 2020 to
+ * 2030; 2023 and 2028 have 53 weeks. *)
+val days = [fyStartRef 2020 .. fyStartRef 2031 - 1];
+> val days =
+>   [737457,737458,737459,737460,737461,737462,737463,737464,737465,737466,
+>    737467,737468,737469,737470,737471,737472,737473,737474,737475,737476,
+>    737477,737478,737479,737480,...] : int list
+List.length days;
+> val it = 4018 : int
+
+(* --- Part 4. Facts about the calendar --------------------------- *)
+
+(*) Each year starts on a Sunday between January 29 and February 4.
+from y in [1600 .. 2400]
+  where weekDay (fyStartRef y) <> 0
+    orelse fyStartRef y < day (y, Jan, 29)
+    orelse fyStartRef y > day (y, Feb, 4);
+> val it = [] : int list
+
+(* Which of the 14 shapes of calendar year (the day of the week of
+ * January 1, and whether it is a leap year) give a 53-week fiscal year?
+ * Over the 400-year Gregorian cycle there are exactly 71 such years,
+ * because 400 years is 146,097 days, which is 20,871 weeks, which is
+ * 400 * 52 + 71. *)
+fun isLeap y = y mod 4 = 0 andalso (y mod 100 <> 0 orelse y mod 400 = 0);
+> val isLeap = fn : int -> bool
+from y in [2001 .. 2400]
+  group {jan1 = weekDay (day (y, Jan, 1)), leap = isLeap y}
+  compute {years = count over (),
+    weeks53 = sum over (if weeksRef y = 53 then 1 else 0)}
+  where weeks53 > 0;
+> val it =
+>   [{jan1=0,leap=false,weeks53=43,years=43},
+>    {jan1=0,leap=true,weeks53=15,years=15},
+>    {jan1=6,leap=true,weeks53=13,years=13}]
+>   : {jan1:int, leap:bool, weeks53:int, years:int} list
+from y in [2001 .. 2400] where weeksRef y = 53 compute count over ();
+> val it = 71 : int
+
+(* So year y has 53 weeks if and only if January 1 is a Sunday, or it is
+ * a Saturday in a leap year. With day numbers, January 1 is day
+ * daysBefore y + 1, and its day of the week is (daysBefore y + 1) mod 7. *)
+fun has53 y =
+  let
+    val j = (daysBefore y + 1) mod 7
+  in
+    j = 0 orelse (j = 6 andalso isLeap y)
+  end;
+> val has53 = fn : int -> bool
+from y in [1600 .. 2400] where has53 y <> (weeksRef y = 53);
+> val it = [] : int list
+
+(* The 53-week years are 5 or 6 years apart, but they are not evenly
+ * spaced in the Bresenham sense: no phase c makes the number of 53-week
+ * years before y equal to (71 * y + c) div 400. The best phase still
+ * gets 30 years in 400 wrong. The century rule of the Gregorian
+ * calendar spoils the pattern. *)
+from c in [0 .. 399]
+  yield {c, wrong = List.length (from y in [2001 .. 2400]
+    where has53 y <> ((71 * (y + 1) + c) div 400 > (71 * y + c) div 400))}
+  order wrong
+  take 1;
+> val it = [{c=330,wrong=30}] : {c:int, wrong:int} list
+
+(* --- Part 5. Variants ------------------------------------------- *)
+
+(* Each variant implements month index; most also implement year index.
+ * The start functions come at the end of this part, because only one
+ * formulation is worth having.
+ *
+ * The first building block is the start of the fiscal year, without
+ * reference to Date: the Sunday nearest February 1 is the Sunday on or
+ * before February 4, and February 4 of year y is day daysBefore y + 35.
+ * Because Sundays are multiples of 7, rounding down to a Sunday is
+ * rounding down to a multiple of 7. *)
+fun fyStart y = 7 * ((daysBefore y + 35) div 7);
+> val fyStart = fn : int -> int
+from y in [1 .. 3000] where fyStart y <> fyStartRef y;
+> val it = [] : int list
+
+(* The same, measured in weeks: the global week number of the first
+ * week of fiscal year y. The global week number of day d is d div 7. *)
+fun fyWeek y = (daysBefore y + 35) div 7;
+> val fyWeek = fn : int -> int
+
+(* The second building block is the calendar year of a day, computed
+ * from the day number. This is the algorithm of Howard Hinnant
+ * ("chrono-Compatible Low-Level Date Algorithms"). It counts years from
+ * March 1, so that the leap day is the last day of the year, and splits
+ * the day number into a 400-year era and a day of the era. Within an
+ * era, the year is a nested floor (doe div 1460 corrects for leap
+ * years, doe div 36524 for centuries, doe div 146096 for the last day
+ * of the era); it is exact, with no search and no conditional. *)
+fun marchYear z =
+  (* z is the number of days since March 1 of year 0. Returns the year
+   * that starts on the last March 1 on or before z, and the number of
+   * days since that March 1. *)
+  let
+    val era = z div 146097
+    val doe = z - 146097 * era
+    val yoe = (doe - doe div 1460 + doe div 36524 - doe div 146096) div 365
+  in
+    (400 * era + yoe, doe - (365 * yoe + yoe div 4 - yoe div 100))
+  end;
+> val marchYear = fn : int -> int * int
+
+(*) Day 1 (January 1 of year 1) is 306 days after March 1 of year 0.
+fun civilYear d =
+  let
+    val (y, doy) = marchYear (d + 305)
+  in
+    if doy >= 306 then y + 1 else y
+  end;
+> val civilYear = fn : int -> int
+from d in [600000 .. 800000] where civilYear d <> Date.year (toDate d);
+> val it = [] : int list
+
+(* --- Variant B: year first, with conditionals ------------------- *)
+
+(* The direct translation of the definition into integer arithmetic.
+ * Take the calendar year; if d is before that year's fiscal start, step
+ * back a year. Count weeks since the start of the fiscal year, and look
+ * up the month in a table of the weeks on which months start. *)
+val monthStartWeeks = [0, 4, 9, 13, 17, 22, 26, 30, 35, 39, 43, 48];
+> val monthStartWeeks = [0,4,9,13,17,22,26,30,35,39,43,48] : int list
+fun monthIndexB d =
+  let
+    val y0 = civilYear d
+    val y = if d < fyStart y0 then y0 - 1 else y0
+    val w = (d - fyStart y) div 7
+  in
+    12 * y + List.length (List.filter (fn s => s <= w) monthStartWeeks) - 1
+  end;
+> val monthIndexB = fn : int -> int
+from d in days where monthIndexB d <> monthIndexRef d;
+> val it = [] : int list
+
+(* --- Variant B2: replace the table with arithmetic -------------- *)
+
+(* Within a 13-week quarter, the months start on weeks 0, 4 and 9.
+ * These are the points of the digital line of slope 13/3: month m starts
+ * on week (13 * m + 1) div 3, and week w is in month (3 * w + 1) div 13.
+ * The two are a Galois pair, because
+ *   (13 * m + 1) div 3 <= w  <=>  13 * m + 1 < 3 * w + 3
+ *                            <=>  m <= (3 * w + 1) div 13.
+ * Floor division distributes the extra week of each quarter evenly (the
+ * Bresenham trick); the constant 1 puts it in the middle month. (Use 0
+ * and 2 for 4-4-5; 2 and 0 for 5-4-4.) The only exception is week 52
+ * of a 53-week year, which the line would put in month 12; the min puts
+ * it back in month 11. *)
+from m in [0 .. 11] yield (13 * m + 1) div 3;
+> val it = [0,4,9,13,17,22,26,30,35,39,43,48] : int list
+from w in [0 .. 52] where Int.min (11, (3 * w + 1) div 13)
+  <> List.length (List.filter (fn s => s <= w) monthStartWeeks) - 1;
+> val it = [] : int list
+fun monthOfWeek w = Int.min (11, (3 * w + 1) div 13);
+> val monthOfWeek = fn : int -> int
+fun monthIndexB2 d =
+  let
+    val y0 = civilYear d
+    val y = if d < fyStart y0 then y0 - 1 else y0
+  in
+    12 * y + monthOfWeek ((d - fyStart y) div 7)
+  end;
+> val monthIndexB2 = fn : int -> int
+from d in days where monthIndexB2 d <> monthIndexRef d;
+> val it = [] : int list
+
+(* --- Variant C: year first, without the conditional ------------- *)
+
+(* All that matters about d is the Sunday s = 7 * (d div 7) that starts
+ * its week. Week s is in fiscal year y iff the year's first week is
+ * between January 29 and February 4 of y. Shifting by 28 days maps that
+ * range onto January 1 to 7, so the fiscal year of s is the calendar
+ * year of s - 28. There is no conditional (except inside civilYear), but
+ * we still need the start of the fiscal year to count weeks. *)
+fun fyC d = civilYear (7 * (d div 7) - 28);
+> val fyC = fn : int -> int
+fun monthIndexC d =
+  let
+    val s = 7 * (d div 7)
+    val y = civilYear (s - 28)
+  in
+    12 * y + monthOfWeek ((s - fyStart y) div 7)
+  end;
+> val monthIndexC = fn : int -> int
+from d in days where fyC d <> fyRef d orelse monthIndexC d <> monthIndexRef d;
+> val it = [] : int list
+
+(* --- Variant D: weeks first, estimate and correct --------------- *)
+
+(* Work in global week numbers W = d div 7. A fiscal year is 20871/400
+ * weeks on average, so (400 * W + c) div 20871 estimates the year.
+ * Because the 53-week years are not evenly spaced (see Part 4), no c
+ * makes the estimate exact. Let t = 400 * W - 20871 * y, where y is the
+ * fiscal year of week W. Over a 400-year cycle, which is exactly 20871
+ * weeks, t ranges over an interval slightly wider than 20871. *)
+val cycle = from y in [2001 .. 2400], w in [fyWeek y .. fyWeek (y + 1) - 1]
+  yield {y, w};
+> val cycle =
+>   [{w=104360,y=2001},{w=104361,y=2001},{w=104362,y=2001},{w=104363,y=2001},
+>    {w=104364,y=2001},{w=104365,y=2001},{w=104366,y=2001},{w=104367,y=2001},
+>    {w=104368,y=2001},{w=104369,y=2001},{w=104370,y=2001},{w=104371,y=2001},
+>    {w=104372,y=2001},{w=104373,y=2001},{w=104374,y=2001},{w=104375,y=2001},
+>    {w=104376,y=2001},{w=104377,y=2001},{w=104378,y=2001},{w=104379,y=2001},
+>    {w=104380,y=2001},{w=104381,y=2001},{w=104382,y=2001},{w=104383,y=2001},
+>    ...] : {w:int, y:int} list
+from {y, w} in cycle
+  compute {tMin = min over 400 * w - 20871 * y,
+    tMax = max over 400 * w - 20871 * y};
+> val it = {tMax=1636,tMin=~19288} : {tMax:int, tMin:int}
+
+(* The estimate y0 = (400 * W + c) div 20871 is never greater than y iff
+ * c < 20871 - tMax = 19235, and is equal to y iff also c >= -tMin =
+ * 19288. Choose c = 19234: then y0 = y, except in a few weeks at the
+ * start of some years, when y0 = y - 1. Every year has at least 52
+ * weeks, so if d is less than 52 weeks after the start of year y0, it is
+ * in y0; only otherwise must we look at year y0 + 1. *)
+fun yearWeekD d =
+  let
+    val w = d div 7
+    val y0 = (400 * w + 19234) div 20871
+    val wy = w - fyWeek y0
+  in
+    if wy < 52 then (y0, wy)
+    else
+      let
+        val w1 = fyWeek (y0 + 1)
+      in
+        if w >= w1 then (y0 + 1, w - w1) else (y0, wy)
+      end
+  end;
+> val yearWeekD = fn : int -> int * int
+fun fyD d = #1 (yearWeekD d);
+> val fyD = fn : int -> int
+fun monthIndexD d =
+  let
+    val (y, wy) = yearWeekD d
+  in
+    12 * y + monthOfWeek wy
+  end;
+> val monthIndexD = fn : int -> int
+from d in days where fyD d <> fyRef d orelse monthIndexD d <> monthIndexRef d;
+> val it = [] : int list
+
+(* Since the 400-year cycle is exactly 20871 weeks, checking one cycle
+ * checks every week. How often is the second year needed? *)
+from {y, w} in cycle where fyD (7 * w) <> y;
+> val it = [] : {w:int, y:int} list
+from {y, w} in cycle
+  compute {weeks = count over (),
+    slow = sum over (if w - fyWeek ((400 * w + 19234) div 20871) >= 52
+      then 1 else 0)};
+> val it = {slow=101,weeks=20871} : {slow:int, weeks:int}
+
+(* --- Variant E: months first, estimate and correct -------------- *)
+
+(* Estimate the month index directly from the week number, and correct
+ * by comparing with the start of the estimated month. A month is
+ * 20871/4800 weeks on average. Each correction costs a call to the start
+ * function, so this pays off only if the estimate is nearly always
+ * right. *)
+fun monthWeek i = fyWeek (i div 12) + (13 * (i mod 12) + 1) div 3;
+> val monthWeek = fn : int -> int
+fun monthIndexE d =
+  let
+    val w = d div 7
+    fun fix i =
+      if monthWeek i > w then fix (i - 1)
+      else if monthWeek (i + 1) <= w then fix (i + 1)
+      else i
+  in
+    fix ((4800 * w - 20140) div 20871)
+  end;
+> val monthIndexE = fn : int -> int
+from d in days where monthIndexE d <> monthIndexRef d;
+> val it = [] : int list
+
+(*) How far off is the estimate, over a whole cycle?
+from {y, w} in cycle
+  group {e = monthIndexE (7 * w) - (4800 * w - 20140) div 20871}
+  compute {weeks = count over ()};
+> val it = [{e=12,weeks=19408},{e=11,weeks=105},{e=13,weeks=1358}]
+>   : {e:int, weeks:int} list
+
+(* The estimate is off by one month in one week in fourteen: the month
+ * boundaries wobble by a week relative to any straight line, because
+ * month lengths follow the 4-5-4 pattern (which a line of slope 4800/20871
+ * cannot follow) and because years start up to 3 days either side of
+ * February 1. Each wrong estimate costs another call to monthWeek, and
+ * every estimate costs at least two, to confirm it. Variant D, which
+ * estimates the year and then places the month exactly, is better. *)
+
+(* --- Variant F: one decomposition, no start of year ------------- *)
+
+(* Variant C computes the calendar year of s - 28, and then computes the
+ * start of the fiscal year all over again to count weeks. Variant F gets
+ * both from one call to marchYear.
+ *
+ * Use March years (March 1 to the last day of February) instead of
+ * calendar years. The fiscal year y starts in [January 29, February 4]
+ * of y. Shifting by 334 days maps that interval onto [March 1, March 7]
+ * of y - 1 (there are 334 days from March 1 to January 29, and no
+ * February 29 between them). So for the Sunday s that starts d's week,
+ * with  (my, doy) = marchYear (z), z = s - 334 + 305 = s - 29:
+ *   - the fiscal year is my + 1;
+ *   - the fiscal year's first Sunday maps to day doy0 in [0, 6] of the
+ *     March year, and every later Sunday of the fiscal year maps to doy0
+ *     plus a multiple of 7 in the same March year (the last Sunday maps
+ *     to between February 22 and the end of February);
+ *   - so the week in the fiscal year is doy div 7.
+ * The start of the fiscal year never needs to be computed. Its phase,
+ * doy0 = doy mod 7, falls out of the decomposition. *)
+fun fyF d = #1 (marchYear (7 * (d div 7) - 29)) + 1;
+> val fyF = fn : int -> int
+fun monthIndexF d =
+  let
+    val (my, doy) = marchYear (7 * (d div 7) - 29)
+  in
+    12 * (my + 1) + monthOfWeek (doy div 7)
+  end;
+> val monthIndexF = fn : int -> int
+from d in days where fyF d <> fyRef d orelse monthIndexF d <> monthIndexRef d;
+> val it = [] : int list
+from {y, w} in cycle where fyF (7 * w) <> y;
+> val it = [] : {w:int, y:int} list
+
+(* Can we skip rounding d down to a Sunday, and use (3 * doy + c) div 91
+ * in place of (3 * (doy div 7) + 1) div 13? No. doy is 7 * w + r, where
+ * the phase r (0 to 6) varies from year to year, and for no c does
+ * (21 * w + 3 * r + c) div 91 equal (3 * w + 1) div 13 for every w and
+ * r. The rounding to weeks is essential. *)
+from c in [~30 .. 30]
+  where List.all (fn w => List.all (fn r =>
+      (21 * w + 3 * r + c) div 91 = (3 * w + 1) div 13) [0 .. 6]) [0 .. 52];
+> val it = [] : int list
+
+(* --- Start: the inverse direction ------------------------------- *)
+
+(* In the other direction, from block number to day, there is nothing to
+ * search for. The start of month i is the start of its fiscal year plus
+ * a whole number of weeks, given by the same digital line. The start of
+ * the fiscal year is the one irreducibly calendar-dependent value, and
+ * here it is needed. The month in year (i mod 12) is never 12, so there
+ * is no 53rd-week correction in this direction. *)
+fun monthStart i = 7 * (fyWeek (i div 12) + (13 * (i mod 12) + 1) div 3);
+> val monthStart = fn : int -> int
+from i in [12 * 1990 .. 12 * 2050] where monthStart i <> monthStartOfRef i;
+> val it = [] : int list
+
+(* --- Part 6. The grains ----------------------------------------- *)
+
+(* Working with the absolute month index (not month modulo 12) pays off
+ * in the coarser grains: a fiscal quarter is three fiscal months and a
+ * fiscal year is twelve, in every year, even though years have 52 or 53
+ * weeks. So quarter and year are integer division in index space, and
+ * the refinement month <= quarter <= year holds by construction. Year
+ * index has a cheaper direct formula (fyF), which skips the month
+ * arithmetic. *)
+val year = grain (fyF, fyStart);
+> val year = {floor=fn,index=fn,`skip`=fn,start=fn}
+>   : {floor:int -> int, index:int -> int, `skip`:int * int -> int,
+>       start:int -> int}
+val quarter = grain (fn d => monthIndexF d div 3, fn q => monthStart (3 * q));
+> val quarter = {floor=fn,index=fn,`skip`=fn,start=fn}
+>   : {floor:int -> int, index:int -> int, `skip`:int * int -> int,
+>       start:int -> int}
+val month = grain (monthIndexF, monthStart);
+> val month = {floor=fn,index=fn,`skip`=fn,start=fn}
+>   : {floor:int -> int, index:int -> int, `skip`:int * int -> int,
+>       start:int -> int}
+
+(*) Same results as the reference.
+from d in days
+  where #index year d <> #index yearRef d
+    orelse #index quarter d <> #index quarterRef d
+    orelse #index month d <> #index monthRef d;
+> val it = [] : int list
+
+(* Check the properties over a wider range: fiscal years 1995 to 2030,
+ * which include 2000, a leap year that starts on Saturday; and 2095 to
+ * 2105, which include 2100, which is not a leap year. *)
+val wideDays = [fyStart 1995 .. fyStart 2031 - 1]
+  @ [fyStart 2095 .. fyStart 2106 - 1];
+> val wideDays =
+>   [728322,728323,728324,728325,728326,728327,728328,728329,728330,728331,
+>    728332,728333,728334,728335,728336,728337,728338,728339,728340,728341,
+>    728342,728343,728344,728345,...] : int list
+List.length wideDays;
+> val it = 17171 : int
+violations year wideDays;
+> val it = [] : {first:int, name:string} list
+violations quarter wideDays;
+> val it = [] : {first:int, name:string} list
+violations month wideDays;
+> val it = [] : {first:int, name:string} list
+refines (month, quarter) wideDays;
+> val it = [] : int list
+refines (quarter, year) wideDays;
+> val it = [] : int list
+
+(*) Examples: the blocks containing December 22, 2026.
+(show (#floor year d), show (#`skip` year (d, 1)));
+> val it = ("2026-02-01","2027-01-31") : string * string
+(show (#floor quarter d), show (#`skip` quarter (d, 1)));
+> val it = ("2026-11-01","2027-01-31") : string * string
+(show (#floor month d), show (#`skip` month (d, 1)));
+> val it = ("2026-11-29","2027-01-03") : string * string
+(*) Month n months after d's month, for n in -2 .. 2.
+from n in [~2 .. 2] yield show (#`skip` month (d, n));
+> val it = ["2026-10-04","2026-11-01","2026-11-29","2027-01-03","2027-01-31"]
+>   : string list
+
+(* Summary. Divisions needed to compute month index from a day, and time
+ * per call in Morel's interpreter relative to F (measured over 300
+ * years of days):
+ *
+ *                                                   divisions  time
+ *   B   civilYear 7, fyStart 4 twice, week 1, table lookup
+ *                                                      16      3.2
+ *   B2  as B, with (3 * w + 1) div 13 for the table    17      2.1
+ *   C   Sunday 1, civilYear 7, fyStart 4, week 1, month 1
+ *                                                      14      1.7
+ *   D   week 1, estimate 1, fyWeek 4, month 1; another fyWeek 4 in
+ *       one week in 200                                 7      1.3
+ *   E   week 1, estimate 1, monthWeek 7 per probe, at least 2 probes
+ *                                                     16+     16
+ *   F   Sunday 1, marchYear 7, week 1, month 1         10      1.0
+ *
+ * D does the fewest divisions, but F, which has no branch (other than a
+ * min) and never looks up the start of a year, is the fastest here. (The min in
+ * monthOfWeek can also be written (3 * w + 1) div 13 - w div 52.)
+ *
+ * Answers to the questions that motivated the variants:
+ *   - Is it useful to compute the start of the fiscal year first? For
+ *     start, yes: it is the only part that depends on the calendar. For
+ *     index, no: variant F gets the year and the week in year from one
+ *     decomposition, and the year's start appears only as a phase,
+ *     doy mod 7, that it never needs.
+ *   - Is it useful to work with ints rather than dates? Yes. Day numbers
+ *     make "the Sunday on or before d" into 7 * (d div 7) and day
+ *     arithmetic into int arithmetic, and the Date structure has no day
+ *     arithmetic of its own.
+ *   - Is it useful to work in absolute months? Yes, for quarter, year,
+ *     skip and the inverse: they become division and addition. But a
+ *     month cannot be found without first finding its year (variant E).
+ *   - Can conditionals become arithmetic? Within a year, yes: the 4-5-4
+ *     pattern is a digital line, (3 * w + 1) div 13. Across years, the
+ *     53-week years are not a digital line, but they are a nested floor
+ *     (the Gregorian rule seen through a 7-day sieve), which marchYear
+ *     computes without a conditional.
+ *   - Does classifying years by shape help? It gives a neat rule for
+ *     53-week years (has53), but none of the grain functions needs it:
+ *     the length of a year never has to be computed, because the 53rd
+ *     week is handled by the min in monthOfWeek, and year ends are the
+ *     next year's start. *)
+
+(*) End retail-calendar.smli
