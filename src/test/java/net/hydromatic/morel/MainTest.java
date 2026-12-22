@@ -958,11 +958,15 @@ public class MainTest {
         .assertParse("fn (x, a) => case x of {a = a, b = b} => a + b")
         .assertType("{a:int, b:int} * 'a -> int");
     ml("fn x => case x of {a, b = 2, ...} => a + 5")
-        .assertParse("fn x => case x of {a = a, b = 2, ...} => a + 5")
-        .assertType("'a -> int");
+        .assertParse("fn x => case x of {a = a, b = 2, ...} => a + 5");
+    mlE("fn x => case x of ${a, b = 2, ...}$ => a + 5")
+        .assertTypeThrowsTypeException(
+            "unresolved flex record (can't tell what fields there are "
+                + "besides #a, #b)");
     ml("fn {a, b = 2, ...} => a + 5")
-        .assertParse("fn {a = a, b = 2, ...} => a + 5")
-        .assertType("'a -> int");
+        .assertParse("fn {a = a, b = 2, ...} => a + 5");
+    ml("fn ({a, b = 2, ...} : {a: int, b: int, c: int}) => a + 5")
+        .assertType("{a:int, b:int, c:int} -> int");
   }
 
   @Test

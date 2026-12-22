@@ -422,4 +422,75 @@ val r as {b, ...} = {a = 1, b = "x", c = true};
 val {b, ...} :: _ = [{a = 1, b = "x", c = true}];
 > val b = "x" : string
 
+(* The same if the pattern has a type annotation; the fields are those of the
+ * annotation, which may be a type alias. *)
+val {b, ...} : {a: int, b: int} = {a = 1, b = 2};
+> val b = 2 : int
+let val {b, ...} : {a: int, b: int} = {a = 1, b = 2} in b end;
+> val it = 2 : int
+fun f ({b, ...} : {a: int, b: int}) = b;
+> val f = fn : {a:int, b:int} -> int
+f {a = 1, b = 2};
+> val it = 2 : int
+val {b = SOME z, ...} : {a: int, b: int option} = {a = 1, b = SOME 2};
+> val z = 2 : int
+val {2 = q, ...} : int * int = (5, 6);
+> val q = 6 : int
+type ab = {a: int, b: int};
+> type ab = {a:int, b:int}
+val x : ab = {a = 1, b = 2};
+> val x = {a=1,b=2} : ab
+val {b, ...} = x;
+> val b = 2 : int
+val {b, ...} : ab = x;
+> val b = 2 : int
+val ({b, ...} : ab, y) = (x, 3);
+> val b = 2 : int
+> val y = 3 : int
+val {q = {b, ...} : ab, ...} = {p = 0, q = x};
+> val b = 2 : int
+from ({b, ...} : ab) in [x] yield b;
+> val it = [2] : int list
+
+(* The same if the constructor's argument has a type variable. *)
+case SOME {a = [], b = 1} of SOME {b, ...} => b | _ => 0;
+> val it = 1 : int
+datatype ('a, 'b) pair = PAIR of 'a * 'b;
+> datatype ('a,'b) pair = PAIR of 'a * 'b
+case PAIR ({a = [], b = 1}, 2) of PAIR ({b, ...}, _) => b;
+> val it = 1 : int
+case PAIR (2, {a = [], b = 1}) of PAIR (_, {b, ...}) => b;
+> val it = 1 : int
+fun f x = case SOME {a = x, b = 1} of SOME {b, ...} => b | _ => 0;
+> val f = fn : 'a -> int
+f "x";
+> val it = 1 : int
+
+(* If nothing says what the other fields are, it is an error, as it is for
+ * "fn r => #b r". An annotation, or another branch, may say. *)
+fun f {b, ...} = b;
+> stdIn:1.7-1.15 Error: unresolved flex record (can't tell what fields there are besides #b)
+>   raised at: stdIn:1.7-1.15
+fn {a, c, ...} => a + c;
+> stdIn:1.4-1.15 Error: unresolved flex record (can't tell what fields there are besides #a, #c)
+>   raised at: stdIn:1.4-1.15
+fn {...} => 0;
+> stdIn:1.4-1.9 Error: unresolved flex record (can't tell what fields there are)
+>   raised at: stdIn:1.4-1.9
+fun f (SOME {b, ...}) = b | f NONE = 0;
+> stdIn:1.13-1.21 Error: unresolved flex record (can't tell what fields there are besides #b)
+>   raised at: stdIn:1.13-1.21
+fun f ({b, ...} : ab) = b;
+> val f = fn : ab -> int
+f x;
+> val it = 2 : int
+fun f {a = 0, ...} = 0 | f {a, b} = b;
+> val f = fn : {a:int, b:int} -> int
+f {a = 1, b = 2};
+> val it = 2 : int
+map (fn {b, ...} => b) [x];
+> val it = [2] : int list
+let fun f {b, ...} = b in f x end;
+> val it = 2 : int
+
 (*) End match.smli

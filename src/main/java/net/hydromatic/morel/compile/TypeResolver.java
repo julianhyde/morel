@@ -256,6 +256,12 @@ public class TypeResolver {
       newSetFromMap(new IdentityHashMap<>());
 
   /**
+   * Record patterns that have an ellipsis, each with the type of the value that
+   * it is matched against.
+   */
+  private final PairList<Ast.RecordPat, Variable> ellipsisPats = PairList.of();
+
+  /**
    * Environment of the declaration being deduced: the values that were declared
    * before it. A name bound above this, by a {@code fn}, {@code let}, {@code
    * case} or a query in the declaration, hides the value of the same name in
@@ -440,6 +446,7 @@ public class TypeResolver {
     validations.clear();
     modifiedFields.clear();
     unresolvedRecords.clear();
+    ellipsisPats.clear();
     localIds.clear();
     localExps.clear();
     terms.clear();
@@ -541,6 +548,7 @@ public class TypeResolver {
       } else {
         checkNoUnresolvedFieldRefs(node2, typeMap);
         checkRecordModifiers();
+        checkEllipsisPats(typeMap);
       }
       checkNumericOperators(node2, typeMap);
 
@@ -721,17 +729,38 @@ public class TypeResolver {
     for (Ast.Record record : unresolvedRecords) {
       final SortedSet<String> labels = new TreeSet<>();
       record.modifiers.forEach(modifier -> modifier.forEachLabel(labels::add));
-      throw new TypeException(
-          "unresolved flex record (can't tell what fields there are"
-              + (labels.isEmpty()
-                  ? ""
-                  : " besides "
-                      + labels.stream()
-                          .map(label -> "#" + label)
-                          .collect(Collectors.joining(", ")))
-              + ")",
-          requireNonNull(record.base).pos());
+      throw unresolvedFlexRecord(labels, requireNonNull(record.base).pos());
     }
+  }
+
+  /**
+   * Checks that every record pattern with an ellipsis, such as "{b, ...}", is
+   * matched against a value whose fields are known. If they are not, nothing
+   * says which field of the value "b" is.
+   */
+  private void checkEllipsisPats(TypeMap typeMap) {
+    ellipsisPats.forEach(
+        (pat, v) -> {
+          // Do not convert the term to a type; that would number the type
+          // variables in a different order.
+          if (typeMap.substitution.resolve(v) instanceof Variable) {
+            throw unresolvedFlexRecord(pat.args.keySet(), pat.pos());
+          }
+        });
+  }
+
+  private static TypeException unresolvedFlexRecord(
+      Collection<String> labels, Pos pos) {
+    return new TypeException(
+        "unresolved flex record (can't tell what fields there are"
+            + (labels.isEmpty()
+                ? ""
+                : " besides "
+                    + labels.stream()
+                        .map(label -> "#" + label)
+                        .collect(Collectors.joining(", ")))
+            + ")",
+        pos);
   }
 
   /**
@@ -5817,6 +5846,7 @@ public class TypeResolver {
         if (!recordPat2.ellipsis) {
           return reg(recordPat2, v, recordTerm);
         }
+        ellipsisPats.add(recordPat2, v);
         final Variable v2 = unifier.variable();
         equiv(v2, recordTerm);
         actionMap.put(

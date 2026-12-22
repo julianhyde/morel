@@ -2167,8 +2167,13 @@ public class Resolver {
 
       case ANNOTATED_PAT:
         // There is no annotated pat in core, because all patterns have types.
+        //
+        // The annotation is the type of the value, and so is the target for the
+        // pattern inside it. If that is a record pattern with an ellipsis, such
+        // as "{b, ...} : {a: int, b: int}", its own type has only the fields it
+        // wrote.
         final Ast.AnnotatedPat annotatedPat = (Ast.AnnotatedPat) pat;
-        return toCore(annotatedPat.pat);
+        return toCore(annotatedPat.pat, type);
 
       case CON_PAT:
         final Ast.ConPat conPat = (Ast.ConPat) pat;
@@ -2218,9 +2223,11 @@ public class Resolver {
         // are ordinals, and "{1 = x, 2 = y}" is a valid pattern for it. A
         // target that is not a record -- a constructor whose argument is a
         // type variable -- tells nothing, and the pattern's own type serves.
+        // The target may also be an alias for a record type.
+        final Type targetType2 = targetType.unalias();
         final RecordLikeType recordLikeType =
             (RecordLikeType)
-                (targetType instanceof RecordLikeType ? targetType : type);
+                (targetType2 instanceof RecordLikeType ? targetType2 : type);
         final ImmutableList.Builder<Core.Pat> args = ImmutableList.builder();
         recordLikeType
             .argNameTypes()
@@ -2266,15 +2273,16 @@ public class Resolver {
           return argType;
         }
       }
-      // A datatype whose arguments still hold type variables -- "SOME (c, s)"
-      // over "(char * 'b) option" -- cannot have them substituted into its
-      // constructors' types. The constructor's declared argument type has
-      // every field name, which is what a record pattern with an ellipsis
-      // needs; where a field's type is a type variable, the field pattern's
-      // own type serves.
+      // Some of the datatype's arguments still hold type variables, such as
+      // "SOME (c, s)" over "(char * 'b) option". Substitute them into the
+      // constructor's declared argument type, so that the result has every
+      // field name, which is what a record pattern with an ellipsis needs.
       final TypeCon typeCon = typeMap.typeSystem.lookupTyCon(tyCon);
       if (typeCon != null) {
-        return typeCon.argTypeKey.toType(typeMap.typeSystem);
+        return typeCon
+            .argTypeKey
+            .toType(typeMap.typeSystem)
+            .substitute(typeMap.typeSystem, dataType.arguments);
       }
     }
     return typeMap.getType(argPat);
