@@ -1186,6 +1186,19 @@ abs true;
 > stdIn:1.1-1.9 Error: operator 'abs' is not defined for type 'bool'
 >   raised at: stdIn:1.1-1.9
 
+(* A name that the program binds hides the built-in of the same name, so the
+ * check above does not apply to it. (See also the end of this file, where
+ * "abs" is rebound at the top level.) *)
+let fun abs x = x ^ "?" in abs "b" end;
+> val it = "b?" : string
+fun applyTo (abs : string -> string) = abs "c";
+> val applyTo = fn : (string -> string) -> string
+applyTo (fn s => s ^ "!");
+> val it = "c!" : string
+(* The local "abs" has gone out of scope, and "abs" is built-in again. *)
+abs ~4;
+> val it = 4 : int
+
 (* Errors --------------------------------------------------------- *)
 
 (* The first is printed as '1.9', the second as '1.9-1.11', and the
@@ -1405,5 +1418,15 @@ val text = "This is a very \
 "a\
    ";
 > val it = "a" : string
+
+(* "abs" rebound at the top level hides the built-in until the end of the
+ * session; this is the last test in the file for that reason. *)
+fun abs x = x ^ "!";
+> val abs = fn : string -> string
+abs "a";
+> val it = "a!" : string
+abs ~3;
+> stdIn:1.1-1.7 Error: Cannot deduce type: conflict: int vs string
+>   raised at: stdIn:1.1-1.7
 
 (*) End simple.smli

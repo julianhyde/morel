@@ -138,6 +138,15 @@ public class TypeResolver {
   private final Map<Variable, Action> actionMap = new HashMap<>();
   private final PairList<Variable, PrimitiveType> preferredTypes =
       PairList.of();
+
+  /**
+   * Applications whose function is an overloaded numeric built-in such as
+   * {@code abs}, and that built-in. Applications of a name that the program has
+   * rebound are not here.
+   */
+  private final Map<Ast.Apply, BuiltIn> builtInApplies =
+      new IdentityHashMap<>();
+
   private final List<Inst> overloads = new ArrayList<>();
   private final List<Constraint> constraints = new ArrayList<>();
 
@@ -461,10 +470,12 @@ public class TypeResolver {
     overloads.clear();
     constraints.clear();
     erasedVariables.clear();
+    builtInApplies.clear();
     final int fieldsLearned0 = fieldsLearned;
 
     final TypeEnvHolder typeEnvs =
-        new TypeEnvHolder(new EnvironmentTypeEnv(env, EmptyTypeEnv.INSTANCE));
+        new TypeEnvHolder(
+            new EnvironmentTypeEnv(env, EmptyTypeEnv.INSTANCE), true);
     env.forEachType(typeSystem, typeEnvs);
 
     final TypeEnv typeEnv = typeEnvs.typeEnv;
@@ -697,15 +708,15 @@ public class TypeResolver {
    * #isInOverloadDomain}). Throws a positioned {@link TypeException} otherwise,
    * e.g. for "true + true".
    */
-  private static void checkNumericOperators(Ast.Decl decl, TypeMap typeMap) {
+  private void checkNumericOperators(Ast.Decl decl, TypeMap typeMap) {
     decl.accept(
         new Visitor() {
           @Override
           protected void visit(Ast.Apply apply) {
             if (apply.fn instanceof Ast.Id) {
               final String name = ((Ast.Id) apply.fn).name;
-              final BuiltIn builtIn = BuiltIn.BY_ML_NAME.get(name);
-              if (builtIn != null && builtIn.preferredType != null) {
+              final BuiltIn builtIn = builtInApplies.get(apply);
+              if (builtIn != null) {
                 final Type type = typeMap.getType(apply);
                 if (!(type instanceof TypeVar)
                     && !isInOverloadDomain(builtIn, type)) {
@@ -1737,7 +1748,7 @@ public class TypeResolver {
         final String opName = "op " + opSection.name;
         final Term opTerm =
             e.get(typeSystem, opName, TypeEnv.unbound(opSection));
-        preferredOverload(BuiltIn.BY_ML_NAME.get(opName), v);
+        preferredOverload(e.builtIn(opName), v);
         return reg(opSection, v, opTerm);
 
       case ORDINAL:
@@ -3450,9 +3461,11 @@ public class TypeResolver {
       fn2 = deduceApplyFnType(e, apply.fn, vFn, vArg, v);
     }
 
+    @Nullable BuiltIn numericBuiltIn = null;
     if (fn2 instanceof Ast.Id) {
-      final BuiltIn builtIn = BuiltIn.BY_ML_NAME.get(((Ast.Id) fn2).name);
+      final BuiltIn builtIn = e.builtIn(((Ast.Id) fn2).name);
       if (builtIn != null && builtIn.preferredType != null) {
+        numericBuiltIn = builtIn;
         preferredTypes.add(v, builtIn.preferredType);
         // '+', '-', '*', '~', 'abs', 'div' and 'mod' are the operators whose
         // result has the type of their operands, and each of them computes a
@@ -3461,7 +3474,11 @@ public class TypeResolver {
         erasedVariables.add(v);
       }
     }
-    return reg(apply.copy(fn2, arg2), v);
+    final Ast.Apply apply2 = reg(apply.copy(fn2, arg2), v);
+    if (numericBuiltIn != null) {
+      builtInApplies.put(apply2, numericBuiltIn);
+    }
+    return apply2;
   }
 
   /**
@@ -6401,6 +6418,18 @@ public class TypeResolver {
       return false;
     }
 
+    /**
+     * Returns the built-in that {@code name} refers to in this environment, or
+     * null if it refers to something else, or to nothing.
+     *
+     * <p>A name that the program binds hides the built-in of the same name. For
+     * example, after {@code fun abs x = x ^ "!"}, {@code abs} is not the
+     * built-in {@code abs}.
+     */
+    default @Nullable BuiltIn builtIn(String name) {
+      return null;
+    }
+
     default TypeEnv bind(
         String name, Kind kind, Function<TypeSystem, Term> termFactory) {
       return new BindTypeEnv(name, kind, termFactory, this);
@@ -6505,6 +6534,15 @@ public class TypeResolver {
     }
 
     @Override
+    public @Nullable BuiltIn builtIn(String name) {
+      Binding binding = env.getOpt(name);
+      if (binding != null) {
+        return binding.builtIn ? BuiltIn.BY_ML_NAME.get(name) : null;
+      }
+      return parent.builtIn(name);
+    }
+
+    @Override
     public @Nullable Type getTypeOpt(String name) {
       Binding binding = env.getTop(name);
       if (binding != null) {
@@ -6564,15 +6602,31 @@ public class TypeResolver {
     private final Function<TypeSystem, Term> termFactory;
     private final TypeEnv parent;
 
+    /**
+     * Whether this binding is a copy of one in the {@link Environment} (which
+     * knows whether it is built-in), rather than one that the program makes.
+     */
+    private final boolean fromEnvironment;
+
     BindTypeEnv(
         String definedName,
         Kind kind,
         Function<TypeSystem, Term> termFactory,
         TypeEnv parent) {
+      this(definedName, kind, termFactory, parent, false);
+    }
+
+    BindTypeEnv(
+        String definedName,
+        Kind kind,
+        Function<TypeSystem, Term> termFactory,
+        TypeEnv parent,
+        boolean fromEnvironment) {
       this.definedName = requireNonNull(definedName);
       this.kind = kind;
       this.termFactory = requireNonNull(termFactory);
       this.parent = requireNonNull(parent);
+      this.fromEnvironment = fromEnvironment;
     }
 
     @Override
@@ -6648,6 +6702,20 @@ public class TypeResolver {
     }
 
     @Override
+    public @Nullable BuiltIn builtIn(String name) {
+      for (BindTypeEnv e = this; ; e = (BindTypeEnv) e.parent) {
+        if (e.definedName.equals(name)) {
+          // If the program binds the name, it hides any built-in. If the
+          // binding was copied from the environment, ask the environment.
+          return e.fromEnvironment ? getAncestor().builtIn(name) : null;
+        }
+        if (!(e.parent instanceof BindTypeEnv)) {
+          return e.parent.builtIn(name);
+        }
+      }
+    }
+
+    @Override
     public void collectInstances(
         TypeSystem typeSystem, String name, Consumer<Term> consumer) {
       for (BindTypeEnv e = this; ; e = (BindTypeEnv) e.parent) {
@@ -6689,8 +6757,16 @@ public class TypeResolver {
   private class TypeEnvHolder implements TriConsumer<String, Kind, Type> {
     private TypeEnv typeEnv;
 
+    /** Whether the bindings are copies of those in an {@link Environment}. */
+    private final boolean fromEnvironment;
+
     TypeEnvHolder(TypeEnv typeEnv) {
+      this(typeEnv, false);
+    }
+
+    TypeEnvHolder(TypeEnv typeEnv, boolean fromEnvironment) {
       this.typeEnv = requireNonNull(typeEnv);
+      this.fromEnvironment = fromEnvironment;
     }
 
     @Override
@@ -6698,9 +6774,15 @@ public class TypeResolver {
       if (kind == Kind.INST && !typeEnv.hasOverloaded(name)) {
         // If we're about to push a 'val inst', push an 'over' first.
         Type overload = typeSystem.lookup(BuiltIn.Datatype.OVERLOAD);
-        typeEnv = typeEnv.bind(name, Kind.OVER, typeToTerm(overload));
+        bind(name, Kind.OVER, typeToTerm(overload));
       }
-      typeEnv = typeEnv.bind(name, kind, typeToTerm(type));
+      bind(name, kind, typeToTerm(type));
+    }
+
+    private void bind(
+        String name, Kind kind, Function<TypeSystem, Term> termFactory) {
+      typeEnv =
+          new BindTypeEnv(name, kind, termFactory, typeEnv, fromEnvironment);
     }
 
     private Function<TypeSystem, Term> typeToTerm(Type type) {

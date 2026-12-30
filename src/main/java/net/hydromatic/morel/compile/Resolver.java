@@ -1759,7 +1759,12 @@ public class Resolver {
         && argType instanceof TupleType
         && !((TupleType) argType).argTypes.isEmpty()
         && ((TupleType) argType).argType(0) == PrimitiveType.WORD) {
-      final BuiltIn op = BuiltIn.BY_ML_NAME.get(((Ast.Id) fn).name);
+      final String name = ((Ast.Id) fn).name;
+      final Binding binding = env.getOpt(name);
+      final BuiltIn op =
+          binding != null && binding.builtIn
+              ? BuiltIn.BY_ML_NAME.get(name)
+              : null;
       if (op != null && op.toWord() != op) {
         return core.functionLiteral(typeMap.typeSystem, op.toWord());
       }
