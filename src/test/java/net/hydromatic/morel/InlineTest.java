@@ -126,7 +126,46 @@ public class InlineTest {
     checkInlineChained(3);
 
     // If inlining algorithm is exponential, this one will be super-slow.
-    checkInlineChained(200);
+    // The parser needs about 20 stack frames per level of nesting, more than
+    // the default stack of a JUnit worker thread allows on some JDKs, so run
+    // it on a thread with a bigger stack.
+    runWithStack(16 << 20, () -> checkInlineChained(200));
+  }
+
+  /**
+   * Runs an action on a new thread with a given stack size, waits for it to
+   * finish, and rethrows anything that it throws.
+   */
+  private static void runWithStack(long stackSize, Runnable action) {
+    final Throwable[] thrown = {null};
+    final Thread thread =
+        new Thread(
+            null,
+            () -> {
+              try {
+                action.run();
+              } catch (Throwable e) {
+                thrown[0] = e;
+              }
+            },
+            "InlineTest",
+            stackSize);
+    thread.start();
+    try {
+      thread.join();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new RuntimeException(e);
+    }
+    if (thrown[0] instanceof Error) {
+      throw (Error) thrown[0];
+    }
+    if (thrown[0] instanceof RuntimeException) {
+      throw (RuntimeException) thrown[0];
+    }
+    if (thrown[0] != null) {
+      throw new RuntimeException(thrown[0]);
+    }
   }
 
   /**
